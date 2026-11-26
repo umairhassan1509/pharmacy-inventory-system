@@ -1,0 +1,85 @@
+from datetime import date, datetime, timezone
+from .extensions import db
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+class User(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), nullable=False)
+    email = db.Column(db.String(254), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+    role = db.Column(db.String(20), nullable=False)
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    session_version = db.Column(db.Integer, nullable=False, default=1)
+
+    def public(self):
+        return dict(
+            id=self.id,
+            name=self.name,
+            email=self.email,
+            role=self.role,
+            active=self.active,
+        )
+
+
+class Medicine(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False, index=True)
+    category = db.Column(db.String(80), nullable=False)
+    strength = db.Column(db.String(80), nullable=False)
+    minimum_stock = db.Column(db.Integer, nullable=False, default=10)
+    __table_args__ = (db.CheckConstraint("minimum_stock >= 0"),)
+
+
+class Batch(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    medicine_id = db.Column(
+        db.Integer, db.ForeignKey("medicine.id"), nullable=False, index=True
+    )
+    number = db.Column(db.String(80), nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)
+    purchase_date = db.Column(db.Date, nullable=False)
+    expiry_date = db.Column(db.Date, nullable=False, index=True)
+    medicine = db.relationship(Medicine)
+    __table_args__ = (
+        db.UniqueConstraint("medicine_id", "number"),
+        db.CheckConstraint("quantity >= 0"),
+        db.CheckConstraint("expiry_date >= purchase_date"),
+    )
+
+
+class Sale(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    batch_id = db.Column(db.Integer, db.ForeignKey("batch.id"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(
+        db.DateTime(timezone=True), nullable=False, default=now, index=True
+    )
+    request_key = db.Column(db.String(64), unique=True, nullable=False)
+    batch = db.relationship(Batch)
+    __table_args__ = (db.CheckConstraint("quantity > 0"),)
+
+
+class Movement(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    batch_id = db.Column(
+        db.Integer, db.ForeignKey("batch.id"), nullable=False, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    kind = db.Column(db.String(20), nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)
+    reason = db.Column(db.String(255), nullable=False, default="")
+    request_key = db.Column(db.String(64), unique=True, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=now)
+    batch = db.relationship(Batch)
+    user = db.relationship(User)
+
+
+class Settings(db.Model):
+    id = db.Column(db.Integer, primary_key=True, default=1)
+    near_expiry_days = db.Column(db.Integer, nullable=False, default=90)
+    reorder_days = db.Column(db.Integer, nullable=False, default=30)
