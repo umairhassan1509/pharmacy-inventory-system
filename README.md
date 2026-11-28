@@ -136,3 +136,11 @@ Check backup command exit status, retain the application secret securely, and re
 GitHub Actions runs the API regression suite, renders key React components through Vite, builds the frontend, builds the Docker image, starts MySQL and Redis, checks schema consistency, and exercises a receipt-to-sale workflow over HTTP. The stack check creates temporary test records inside a disposable Compose installation. It verifies login, CSRF, receiving, FEFO, sales, replay protection, insufficient stock, low-stock reporting, CSV export and logout.
 
 Run `backend/tests/smoke_compose.py` only against a disposable local Compose installation. The workflow tears down its database volume after the checks.
+
+## Railway deployment
+
+Deploy the root Dockerfile. Set the public service port to 8000, its health check to `/api/health`, and its pre-deploy commands to `flask --app wsgi db upgrade` followed by `flask --app wsgi bootstrap-admin`.
+
+Set `DATABASE_URL` to a private MySQL connection using the `mysql+pymysql` driver, `RATELIMIT_STORAGE_URI` to the private Redis connection, a random `SECRET_KEY`, `COOKIE_SECURE=true`, and `TRUST_PROXY=true` for Railway's single trusted forwarding proxy. Proxy trust is disabled in the local configuration.
+
+For the initial deployment, set `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_NAME`, and a strong random `INITIAL_ADMIN_PASSWORD` through Railway variables. The bootstrap command creates an administrator only while the installation has no accounts. Subsequent runs preserve existing credentials and roles. Retrieve the initial password from the Railway web service's Variables tab and change it under Team access after signing in. Remove the initial password variable after the account is established.

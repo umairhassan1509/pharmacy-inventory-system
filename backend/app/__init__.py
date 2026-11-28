@@ -17,6 +17,10 @@ def create_app(test_config=None):
         raise RuntimeError(
             "Set SECRET_KEY to a long random value before starting the application."
         )
+    if app.config["TRUST_PROXY"]:
+        from werkzeug.middleware.proxy_fix import ProxyFix
+
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
     db.init_app(app)
     migrate.init_app(app, db, render_as_batch=True)
     csrf.init_app(app)

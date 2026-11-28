@@ -1,3 +1,4 @@
+import os
 import re
 import sqlite3
 from pathlib import Path
@@ -34,6 +35,22 @@ def register_commands(app):
         )
         db.session.commit()
         click.echo("Administrator created.")
+
+    @app.cli.command("bootstrap-admin")
+    @click.pass_context
+    def bootstrap_admin(context):
+        """Initialize an empty installation from private deployment variables."""
+        if db.session.scalar(db.select(User.id).limit(1)) is not None:
+            click.echo("Installation already has accounts. Bootstrap skipped.")
+            return
+        email = os.getenv("INITIAL_ADMIN_EMAIL", "")
+        password = os.getenv("INITIAL_ADMIN_PASSWORD", "")
+        name = os.getenv("INITIAL_ADMIN_NAME", "Administrator")
+        if not email or not password:
+            raise click.ClickException(
+                "Set INITIAL_ADMIN_EMAIL and INITIAL_ADMIN_PASSWORD for the first deployment."
+            )
+        context.invoke(create_admin, email=email, name=name, password=password)
 
     @app.cli.command("backup-sqlite")
     @click.argument("destination", type=click.Path())
