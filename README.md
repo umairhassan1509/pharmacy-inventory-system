@@ -72,10 +72,9 @@ export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 cd backend
 flask --app wsgi db upgrade
 flask --app wsgi create-admin
-flask --app wsgi run
 ```
 
-In a second terminal, run `cd frontend`, `npm ci`, and `npm run dev`. Vite forwards `/api` to Flask on port 5000. For the integrated production UI, run `npm run build` in `frontend`, then start Flask or Gunicorn. Flask serves the compiled frontend.
+From the project root, run `cd frontend`, `npm ci`, and `npm run dev`. This starts Flask and Vite together, with `/api` forwarded to Flask on port 5000. The development launcher uses the root `.venv` when present and creates a temporary session secret when `SECRET_KEY` is absent. For the integrated production UI, run `npm run build` in `frontend`, then start Flask or Gunicorn. Flask serves the compiled frontend.
 
 ## Roles
 
@@ -108,6 +107,7 @@ cd backend
 ../.venv/bin/python -m pytest -q
 cd ../frontend
 npm ci
+npm test
 npm run build
 ```
 
@@ -130,3 +130,9 @@ docker compose start app
 ```
 
 Check backup command exit status, retain the application secret securely, and regularly test restoration into a separate database. SQLite development databases can be backed up consistently with `flask --app wsgi backup-sqlite /absolute/path/backup.db`. Restore SQLite while the app is stopped by replacing its instance database with the backup.
+
+## Continuous verification
+
+GitHub Actions runs the API regression suite, renders key React components through Vite, builds the frontend, builds the Docker image, starts MySQL and Redis, checks schema consistency, and exercises a receipt-to-sale workflow over HTTP. The stack check creates temporary test records inside a disposable Compose installation. It verifies login, CSRF, receiving, FEFO, sales, replay protection, insufficient stock, low-stock reporting, CSV export and logout.
+
+Run `backend/tests/smoke_compose.py` only against a disposable local Compose installation. The workflow tears down its database volume after the checks.

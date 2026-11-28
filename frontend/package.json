@@ -4,8 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "vite build"
+    "dev": "node scripts/dev.mjs",
+    "build": "vite build",
+    "test": "node scripts/check-render.mjs"
   },
   "dependencies": {
     "react": "19.2.0",

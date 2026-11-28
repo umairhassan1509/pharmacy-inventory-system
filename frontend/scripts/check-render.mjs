@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import React from "react";
+import { renderToString } from "react-dom/server";
+import { createServer } from "vite";
+
+// Exercise Vite's JSX transformation. A successful bundle alone does not catch
+// missing React bindings when a component is actually rendered.
+const server = await createServer({ server: { middlewareMode: true } });
+try {
+  const { default: App } = await server.ssrLoadModule("/src/App.jsx");
+  const { default: Auth } = await server.ssrLoadModule("/src/Auth.jsx");
+  const { default: Dashboard } =
+    await server.ssrLoadModule("/src/Dashboard.jsx");
+  const { default: Form } = await server.ssrLoadModule("/src/Forms.jsx");
+  assert.match(
+    renderToString(React.createElement(App)),
+    /Opening Pharmacy Inventory/,
+  );
+  assert.match(
+    renderToString(React.createElement(Auth, { onLogin() {} })),
+    /Open your workspace/,
+  );
+  const data = {
+    medicine_count: 0,
+    usable_units: 0,
+    near_expiry_count: 0,
+    low_stock_count: 0,
+    expired_count: 0,
+    sold_today: 0,
+    alerts: [],
+    low_stock: [],
+  };
+  assert.match(
+    renderToString(
+      React.createElement(Dashboard, { data, user: { role: "admin" } }),
+    ),
+    /Expiry watch/,
+  );
+  assert.match(
+    renderToString(
+      React.createElement(Form, {
+        type: "medicine",
+        medicines: [],
+        batches: [],
+      }),
+    ),
+    /Medicine name/,
+  );
+  console.log(
+    "Application, landing, dashboard and medicine form render successfully.",
+  );
+} finally {
+  await server.close();
+}

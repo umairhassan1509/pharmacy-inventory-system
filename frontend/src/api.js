@@ -10,7 +10,14 @@ export async function api(path, options = {}) {
     },
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
-  const result = await response.json();
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error(
+      "The server could not be reached. Please try again shortly.",
+    );
+  }
   if (result.csrf_token) csrfToken = result.csrf_token;
   if (!response.ok) {
     if (response.status === 401 && path !== "/auth/login")

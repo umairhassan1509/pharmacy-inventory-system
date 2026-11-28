@@ -1,0 +1,73 @@
+"""Verify a disposable Docker Compose installation over its real HTTP API."""
+import http.cookiejar
+import json
+import secrets
+import subprocess
+import urllib.error
+import urllib.request
+from datetime import date, timedelta
+from uuid import uuid4
+
+
+base = 'http://127.0.0.1:8000'
+email = f'ci-{uuid4().hex}@example.test'
+password = secrets.token_urlsafe(24)
+# Credentials travel over stdin and stay out of process arguments and logs.
+seed = '''import json, sys
+from app import create_app
+from app.extensions import db, password_hasher
+from app.models import User
+credentials = json.load(sys.stdin)
+with create_app().app_context():
+    db.session.add(User(name="CI verification", email=credentials["email"],
+        role="admin", password_hash=password_hasher.hash(credentials["password"])))
+    db.session.commit()
+'''
+subprocess.run(['docker', 'compose', 'exec', '-T', 'app', 'python', '-c', seed],
+               input=json.dumps({'email': email, 'password': password}), text=True, check=True)
+client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+csrf = ''
+
+
+def request(path, method='GET', payload=None, expected=200):
+    global csrf
+    body = json.dumps(payload).encode() if payload is not None else None
+    req = urllib.request.Request(base + path, data=body, method=method,
+        headers={'Content-Type': 'application/json', 'X-CSRFToken': csrf})
+    try:
+        response = client.open(req, timeout=20)
+    except urllib.error.HTTPError as error:
+        response = error
+    with response:
+        content = response.read()
+        assert response.status == expected, (path, response.status, content.decode())
+        if response.headers.get_content_type() != 'application/json':
+            return content
+        result = json.loads(content)
+        csrf = result.get('csrf_token', csrf)
+        return result
+
+
+request('/api/health')
+request('/api/auth/session')
+request('/api/auth/login', 'POST', {'email': email, 'password': password})
+medicine = request('/api/medicines', 'POST', {'name': 'CI Paracetamol', 'strength': '500 mg', 'category': 'Analgesic', 'minimum_stock': 10}, 201)['id']
+receipt = {'medicine_id': medicine, 'number': 'CI-1', 'quantity': 20,
+           'purchase_date': date.today().isoformat(),
+           'expiry_date': (date.today() + timedelta(days=30)).isoformat(), 'request_key': str(uuid4())}
+batch = request('/api/receipts', 'POST', receipt, 201)['id']
+assert request('/api/receipts', 'POST', receipt)['replayed']
+assert request(f'/api/fefo/{medicine}')['batch']['id'] == batch
+sale = {'batch_id': batch, 'quantity': 15, 'request_key': str(uuid4())}
+request('/api/sales', 'POST', sale, 201)
+assert request('/api/sales', 'POST', sale)['replayed']
+request('/api/sales', 'POST', {**sale, 'quantity': 6, 'request_key': str(uuid4())}, 409)
+stock = next(row for row in request('/api/medicines')['medicines'] if row['id'] == medicine)
+assert stock['usable_stock'] == 5 and stock['low_stock']
+assert request('/api/dashboard')['sold_today'] >= 15
+assert request('/api/movements')['total'] >= 2
+assert b'CI Paracetamol' in request('/api/reports?kind=stock&format=csv')
+request('/api/auth/logout', 'POST', {})
+request('/api/medicines', expected=401)
+assert b'<div id="root">' in request('/')
+print('MySQL/Redis/Gunicorn HTTP workflow passed: login, receipts, FEFO, sales, retry protection, stock alerts, history, CSV, logout and frontend delivery.')
