@@ -139,7 +139,7 @@ Run `backend/tests/smoke_compose.py` only against a disposable local Compose ins
 
 ## Railway deployment
 
-Deploy the root Dockerfile. Set the public service port to 8000, its health check to `/api/health`, and its pre-deploy commands to `flask --app wsgi db upgrade` followed by `flask --app wsgi bootstrap-admin`.
+Deploy the root Dockerfile. Set the public service port to 8000, its health check to `/api/health`, and its pre-deploy command to `flask --app wsgi db upgrade && flask --app wsgi bootstrap-admin`.
 
 Set `DATABASE_URL` to a private MySQL connection using the `mysql+pymysql` driver, `RATELIMIT_STORAGE_URI` to the private Redis connection, a random `SECRET_KEY`, `COOKIE_SECURE=true`, and `TRUST_PROXY=true` for Railway's single trusted forwarding proxy. Proxy trust is disabled in the local configuration.
 
