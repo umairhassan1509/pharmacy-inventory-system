@@ -160,15 +160,13 @@ export default function App() {
     return <div className="startup">Opening Pharmacy Inventory…</div>;
   if (!user)
     return (
-      <>
-        <ErrorMessage error={error} />
-        <Auth
-          onLogin={(u) => {
-            setUser(u);
-            setError("");
-          }}
-        />
-      </>
+      <Auth
+        sessionError={error}
+        onLogin={(u) => {
+          setUser(u);
+          setError("");
+        }}
+      />
     );
   const filteredMedicines = medicines.filter((m) =>
     `${m.name} ${m.category} ${m.strength}`

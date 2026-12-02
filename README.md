@@ -13,7 +13,7 @@ A React, Flask, MySQL and Docker application based on the semester project propo
 - Authorized stock adjustments with reasons and staff-attributed movement history.
 - Stock, expiry and date-filtered sales reports with CSV export.
 - Configurable expiry and reorder windows.
-- Responsive workspace and sign-in pages inspired by the supplied reference's typography, white cards, subtle pattern, paper notes and blue accents.
+- Responsive workspace with a dedicated staff sign-in homepage.
 
 ## Structure
 

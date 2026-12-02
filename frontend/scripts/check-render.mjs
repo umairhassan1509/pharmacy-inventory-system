@@ -16,10 +16,10 @@ try {
     renderToString(React.createElement(App)),
     /Opening Pharmacy Inventory/,
   );
-  assert.match(
-    renderToString(React.createElement(Auth, { onLogin() {} })),
-    /Open your workspace/,
-  );
+  const homepage = renderToString(React.createElement(Auth, { onLogin() {} }));
+  assert.match(homepage, /Staff sign in/);
+  assert.match(homepage, /name="email"/);
+  assert.match(homepage, /name="password"/);
   const data = {
     medicine_count: 0,
     usable_units: 0,
