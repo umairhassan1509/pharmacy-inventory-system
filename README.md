@@ -1,1 +1,146 @@
-# pharmacy-inventory-system
+# Pharmacy Inventory & Expiry Prevention System
+
+A React, Flask, MySQL and Docker application based on the semester project proposal and the current provisional requirements in `docs/Requirements.md`.
+
+## Implemented workflows
+
+- Staff login/logout with Argon2id password hashing, session invalidation, CSRF protection and login rate limiting.
+- Administrator-managed accounts, roles, account deactivation and password reset.
+- Medicine creation, editing, searching and minimum-stock levels.
+- Batch-wise stock receiving with matching batch identity and dates.
+- Sales with FEFO recommendations, expiry checks and atomic stock deductions.
+- Near-expiry/expired alerts, usable-stock warnings and reorder suggestions.
+- Authorized stock adjustments with reasons and staff-attributed movement history.
+- Stock, expiry and date-filtered sales reports with CSV export.
+- Configurable expiry and reorder windows.
+- Responsive workspace and sign-in pages inspired by the supplied reference's typography, white cards, subtle pattern, paper notes and blue accents.
+
+## Structure
+
+```text
+backend/
+  app/
+    __init__.py       Flask create_app application factory and error handling
+    config.py         Environment-based configuration
+    extensions.py     Unbound extension instances
+    models.py         Relational database models
+    security.py       Session loading and role authorization
+    auth.py           Login, logout and CSRF session bootstrap
+    admin.py          Account and application settings endpoints
+    inventory.py      Medicines, receipts, batches and adjustments
+    sales.py          Transactional sales
+    services.py       Expiry classification, stock and reorder calculations
+    reports.py        Dashboard, history and exports
+    validation.py     Request validation
+    cli.py            Administrator creation and SQLite backup
+  migrations/        Version-controlled Alembic schema migrations
+  tests/             API, role, stock-integrity and concurrency regression tests
+frontend/
+  src/
+    components/UI.jsx Reusable form, table and dialog elements
+    api.js            Session-aware API client
+    Auth.jsx          Landing and sign-in interface
+    Dashboard.jsx     Stock overview
+    Forms.jsx         Validated data-entry forms
+    App.jsx           Workspace navigation and module screens
+    styles.css        Responsive interface styling
+compose.yaml          MySQL, Redis, migration and application services
+Dockerfile            React build plus non-root Flask runtime
+```
+
+## Run with Docker
+
+Requires Docker with Compose.
+
+1. Copy `.env.example` to `.env`.
+2. Set a unique `SECRET_KEY`, `MYSQL_PASSWORD`, and `MYSQL_ROOT_PASSWORD`. Generate a secret with `python -c "import secrets; print(secrets.token_hex(32))"`. Use URL-safe database passwords, or URL-encode reserved characters in `DATABASE_URL` when configuring the application separately.
+3. Run `docker compose up --build -d`. The migration service initializes the schema before the app starts.
+4. Create the first administrator interactively using `docker compose exec app flask --app wsgi create-admin`.
+5. Open http://localhost:8000 and sign in. Create staff accounts under **Team access**.
+
+No default password or preloaded business records are shipped. The app service listens on the host's loopback address. For remote deployment, configure an HTTPS reverse proxy and set `COOKIE_SECURE=true`. Keep the secret stable across restarts. Redis shares login rate limits between application workers.
+
+## Local development
+
+Python 3.12+ and Node.js 22 are recommended. SQLite is available for quick local work and API tests. MySQL is the Docker database specified by the proposal.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements.txt
+export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+cd backend
+flask --app wsgi db upgrade
+flask --app wsgi create-admin
+```
+
+From the project root, run `cd frontend`, `npm ci`, and `npm run dev`. This starts Flask and Vite together, with `/api` forwarded to Flask on port 5000. The development launcher uses the root `.venv` when present and creates a temporary session secret when `SECRET_KEY` is absent. For the integrated production UI, run `npm run build` in `frontend`, then start Flask or Gunicorn. Flask serves the compiled frontend.
+
+## Roles
+
+| Role            | Capabilities                                                       |
+| --------------- | ------------------------------------------------------------------ |
+| Administrator   | All modules, account management and settings                       |
+| Inventory staff | View inventory/history, manage medicines, receive and adjust stock |
+| Pharmacist      | View inventory/history, use FEFO guidance and record sales         |
+| Manager         | View inventory/history and export reports                          |
+
+Authorization is enforced by the API. Account access changes invalidate existing sessions. Logout invalidates the user's existing sessions. Account records are retained for transaction attribution.
+
+## Business rules and current assumptions
+
+- A batch is identified by its medicine and batch number. Receiving additional stock requires matching purchase and expiry dates. A different physical batch needs its own batch number.
+- Dates use ISO `YYYY-MM-DD`. An expiry date equal to today's date is eligible through that day. The application process calendar determines today. Confirm the pharmacy's desired timezone and expiry-day convention before production use.
+- The default near-expiry window is 90 days, including today. Administrators can change it.
+- Usable stock includes positive quantities in unexpired batches. Expired units are excluded from low-stock and reorder calculations.
+- FEFO chooses eligible stock by earliest expiry, then batch ID. Staff may select another eligible batch.
+- Reorder target = max(2 × minimum stock, ceil(last 30 days' sales ÷ 30 × planning days)). Suggested quantity = max(0, target − usable stock). Default planning window is 30 days. This initial estimate uses a fixed 30-day denominator, including for newly created records.
+- Each sale records one batch and quantity. Pricing, invoices, supplier management and purchase orders remain future extensions described in the proposal.
+- A stock mutation has a unique request key. The UI retains it across retries so a lost response can be retried safely. Reusing a key with changed data returns a conflict. Reopening a form starts a new operation.
+- Sales and their movement records commit together. A conditional database update prevents stock going negative under concurrent sales. Receipts and adjustments are also transactional.
+- Requirements are provisional. The modules and migrations provide the change points for subsequent iterations.
+
+## Checks
+
+```bash
+cd backend
+../.venv/bin/python -m pytest -q
+cd ../frontend
+npm ci
+npm test
+npm run build
+```
+
+The regression suite checks authentication/CSRF, Argon2 storage, role boundaries, deactivation, expiry-day behavior, FEFO, receipts, replay protection, insufficient stock, adjustments, low-stock calculations, reporting, and concurrent sale attempts. Run the Docker workflow against MySQL before deployment to verify the target database environment as well.
+
+## Database migrations
+
+Use `flask --app wsgi db migrate -m "Describe change"` after a model change. Review the generated migration, then run `flask --app wsgi db upgrade`. Docker runs committed migrations through the dedicated migration service. Back up the database before upgrading an installation containing operational data.
+
+## Backup and restore
+
+For MySQL, schedule regular encrypted backups to storage outside the database volume. Adapt retention to the pharmacy's needs. The following uses credentials already inside the database container.
+
+```bash
+docker compose exec -T db sh -c 'exec mysqldump --single-transaction --no-tablespaces -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"' > pharmacy-backup.sql
+# Restore into a stopped application, then restart it.
+docker compose stop app
+docker compose exec -T db sh -c 'exec mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"' < pharmacy-backup.sql
+docker compose start app
+```
+
+Check backup command exit status, retain the application secret securely, and regularly test restoration into a separate database. SQLite development databases can be backed up consistently with `flask --app wsgi backup-sqlite /absolute/path/backup.db`. Restore SQLite while the app is stopped by replacing its instance database with the backup.
+
+## Continuous verification
+
+GitHub Actions runs the API regression suite, renders key React components through Vite, builds the frontend, builds the Docker image, starts MySQL and Redis, checks schema consistency, and exercises a receipt-to-sale workflow over HTTP. The stack check creates temporary test records inside a disposable Compose installation. It verifies login, CSRF, receiving, FEFO, sales, replay protection, insufficient stock, low-stock reporting, CSV export and logout.
+
+Run `backend/tests/smoke_compose.py` only against a disposable local Compose installation. The workflow tears down its database volume after the checks.
+
+## Railway deployment
+
+Deploy the root Dockerfile. Set the public service port to 8000, its health check to `/api/health`, and its pre-deploy command to `flask --app wsgi db upgrade && flask --app wsgi bootstrap-admin`.
+
+Set `DATABASE_URL` to a private MySQL connection using the `mysql+pymysql` driver, `RATELIMIT_STORAGE_URI` to the private Redis connection, a random `SECRET_KEY`, `COOKIE_SECURE=true`, and `TRUST_PROXY=true` for Railway's single trusted forwarding proxy. Proxy trust is disabled in the local configuration.
+
+For the initial deployment, set `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_NAME`, and a strong random `INITIAL_ADMIN_PASSWORD` through Railway variables. The bootstrap command creates an administrator only while the installation has no accounts. Subsequent runs preserve existing credentials and roles. Retrieve the initial password from the Railway web service's Variables tab and change it under Team access after signing in. Remove the initial password variable after the account is established.

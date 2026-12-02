@@ -1,6 +1,3 @@
-# Pharmacy Inventory System
-
-## Requirements
 What the system should do
 1. User accounts: Allow users to log in and log out. The administrator manages accounts and decides what each role can access.
 2. Medicine records: Allow authorized staff to add, edit, view, and search medicines. Save each medicine’s name, category, strength, and minimum stock level.
@@ -15,7 +12,6 @@ What the system should do
 11. Show reports: Provide basic reports for current stock, expiry status, and sales.
 12. Filter batches: Let users filter batches by expiry status or stock condition.
 
-## Stackholders
 Who uses it?
 
 User	             Main job
@@ -36,6 +32,3 @@ These requirements describe how well the Pharmacy Inventory System should work.
 7. Portability:           The system should run consistently on supported computers using Docker.
 8. Backup and recovery:   The database should have a backup plan so records can be restored after a failure.
 9. Room to grow:          The system should support adding more users and features in the future.
-
-
-## Questions

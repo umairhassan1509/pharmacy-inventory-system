@@ -1,0 +1,80 @@
+from datetime import date, datetime, timedelta, timezone
+from math import ceil
+from flask import g
+from sqlalchemy import func
+from .extensions import db
+from .models import Batch, Medicine, Sale, Settings
+
+
+def settings():
+    if "pharmacy_settings" not in g:
+        g.pharmacy_settings = db.session.get(Settings, 1)
+    return g.pharmacy_settings
+
+
+def expiry_status(batch):
+    remaining = (batch.expiry_date - date.today()).days
+    if remaining < 0:
+        return "expired"
+    return "near_expiry" if remaining <= settings().near_expiry_days else "normal"
+
+
+def batch_dict(batch):
+    return dict(
+        id=batch.id,
+        medicine_id=batch.medicine_id,
+        medicine=batch.medicine.name,
+        strength=batch.medicine.strength,
+        number=batch.number,
+        quantity=batch.quantity,
+        purchase_date=batch.purchase_date.isoformat(),
+        expiry_date=batch.expiry_date.isoformat(),
+        status=expiry_status(batch),
+    )
+
+
+def medicine_rows(query=""):
+    usable = (
+        db.select(Batch.medicine_id, func.sum(Batch.quantity).label("usable"))
+        .where(Batch.expiry_date >= date.today())
+        .group_by(Batch.medicine_id)
+        .subquery()
+    )
+    since = datetime.now(timezone.utc) - timedelta(days=30)
+    sold = (
+        db.select(Batch.medicine_id, func.sum(Sale.quantity).label("sold"))
+        .join(Sale, Sale.batch_id == Batch.id)
+        .where(Sale.created_at >= since)
+        .group_by(Batch.medicine_id)
+        .subquery()
+    )
+    stmt = (
+        db.select(
+            Medicine, func.coalesce(usable.c.usable, 0), func.coalesce(sold.c.sold, 0)
+        )
+        .outerjoin(usable, usable.c.medicine_id == Medicine.id)
+        .outerjoin(sold, sold.c.medicine_id == Medicine.id)
+    )
+    if query:
+        stmt = stmt.where(Medicine.name.contains(query, autoescape=True))
+    rows = []
+    for med, quantity, sold_quantity in db.session.execute(
+        stmt.order_by(Medicine.name)
+    ):
+        target = max(
+            med.minimum_stock * 2, ceil(sold_quantity / 30 * settings().reorder_days)
+        )
+        rows.append(
+            dict(
+                id=med.id,
+                name=med.name,
+                category=med.category,
+                strength=med.strength,
+                minimum_stock=med.minimum_stock,
+                usable_stock=int(quantity),
+                low_stock=quantity <= med.minimum_stock,
+                sold_last_30_days=int(sold_quantity),
+                reorder_quantity=max(0, target - int(quantity)),
+            )
+        )
+    return rows
