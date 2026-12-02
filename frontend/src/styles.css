@@ -180,10 +180,6 @@ svg {
   color: #8a9099;
   margin-top: 3px;
 }
-.brand-sub {
-  font-weight: 400;
-  color: #89909a;
-}
 .eyebrow {
   font-size: 0.7rem;
   font-weight: 650;
@@ -224,258 +220,68 @@ svg {
   color: #707d8e;
 }
 .welcome-shell {
-  max-width: 1400px;
-  margin: 3.5rem auto;
-  background: white;
-  border: 1px solid #e7e9ec;
-  border-radius: 12px;
-  padding: 0.5rem;
-  box-shadow: 0 35px 70px #1b2e3d0d;
-}
-.welcome-nav {
-  padding: 1rem 2rem;
+  min-height: 100dvh;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+  flex-direction: column;
+  background: #f3f6fa;
+  color: #17263a;
 }
-.welcome-nav .brand-mark {
-  width: 27px;
-  height: 27px;
-  background: transparent;
-  color: #18212d;
-}
-.nav-caption {
-  font-size: 0.82rem;
-  color: #656d78;
-}
-.welcome-hero {
-  margin: 0.2rem;
-  border: 1px solid #e9ecef;
-  border-radius: 16px;
-  min-height: 650px;
-  position: relative;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: #fbfcfd;
-  background-image: repeating-linear-gradient(
-    130deg,
-    transparent,
-    transparent 3px,
-    #edf0f34d 3px,
-    #edf0f34d 4px
-  );
-}
-.hero-copy {
-  text-align: center;
-  position: relative;
-  z-index: 2;
-  padding: 5rem 1rem 7rem;
-}
-.hero-copy h1 {
-  font-size: clamp(2rem, 4vw, 3.7rem);
-  line-height: 1.12;
-  letter-spacing: -0.055em;
-  font-weight: 550;
-  margin: 1.6rem 0 1.2rem;
-}
-.hero-copy h1 span {
-  color: #9a9fa5;
-}
-.hero-copy > p {
-  font-size: 0.93rem;
-  margin-bottom: 1.5rem;
-  color: #525961;
-}
-.hero-symbol {
-  display: inline-grid;
-  place-items: center;
-  width: 62px;
-  height: 62px;
-  background: linear-gradient(140deg, #fff, #eef1f6);
-  border-radius: 18px;
-  color: var(--blue);
-  box-shadow:
-    5px 9px 18px #1b253b1c,
-    inset 1px 1px white;
-  transform: rotate(-8deg);
-}
-.hero-assurance {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.75rem;
-  color: #8b949f;
-  margin-top: 1rem;
-}
-.floating-card {
-  position: absolute;
-  background: #ffffffc9;
-  border: 1px solid #e9ecee;
-  box-shadow: 3px 8px 22px #25354e0b;
-  border-radius: 13px;
-  padding: 1.2rem;
-  z-index: 1;
-}
-.floating-card strong {
-  font-size: 0.85rem;
-  display: block;
-}
-.floating-card p {
-  font-size: 0.8rem;
-  color: #7c838d;
-  margin: 0.6rem 0;
-}
-.note {
-  top: 50px;
-  left: 35px;
-  background: #fff8aa;
-  width: 168px;
-  transform: rotate(8deg);
-  border-radius: 2px;
-  box-shadow: 4px 6px 2px #2d405d12;
-}
-.note p {
-  font-style: italic;
-  color: #555228;
-  font-size: 0.9rem;
-  font-family: Georgia, serif;
-  line-height: 1.5;
-}
-.pin {
-  display: block;
-  width: 7px;
-  height: 7px;
-  background: #ee816a;
-  border-radius: 100%;
-  position: absolute;
-  top: 5px;
-  left: 48%;
-  box-shadow: 1px 2px 3px #0003;
-}
-.note-check {
+.welcome-header {
   background: #fff;
+  border-bottom: 1px solid #dce3eb;
+  padding: 1rem clamp(1rem, 4vw, 3rem);
+}
+.welcome-header .brand {
+  font-size: 1rem;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+}
+.welcome-header .brand-mark {
+  background: #173557;
+  border-radius: 8px;
+  flex: 0 0 36px;
+}
+.welcome-main {
   display: grid;
+  flex: 1;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  color: var(--blue);
-  border-radius: 10px;
-  margin: 1rem 0 -2rem;
-  box-shadow: 3px 5px 9px #0001;
-}
-.expiry-note {
-  right: 25px;
-  top: 40px;
-  transform: rotate(9deg);
-  width: 180px;
-}
-.expiry-note > svg {
-  color: #435365;
-  margin-bottom: 0.6rem;
-}
-.tiny-pill {
-  font-size: 0.65rem;
-  color: #427b92;
-  background: #e8f7fd;
-  padding: 4px 9px;
-  border-radius: 7px;
-}
-.stock-note {
-  left: 25px;
-  bottom: -13px;
-  width: 240px;
-  transform: rotate(-6deg);
-  padding: 1.4rem;
-}
-.stock-note strong {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  margin-bottom: 1rem;
-}
-.stock-note > div {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.75rem;
-  color: #78838d;
-  margin-top: 0.75rem;
-}
-.stock-note > div svg {
-  color: #32ac95;
-}
-.team-note {
-  right: 40px;
-  bottom: -10px;
-  transform: rotate(7deg);
-  width: 235px;
-}
-.avatar-stack {
-  display: flex;
-  padding-left: 6px;
-  margin-bottom: 0.9rem;
-}
-.avatar-stack span {
-  background: #edf2ff;
-  color: #4772b1;
-  font-size: 0.8rem;
-  font-weight: 600;
-  width: 40px;
-  height: 40px;
-  border: 3px solid white;
-  display: grid;
-  place-items: center;
-  border-radius: 12px;
-  transform: rotate(-8deg);
-  margin-left: -6px;
-  box-shadow: 1px 2px 4px #0001;
-}
-.avatar-stack span:nth-child(2) {
-  background: #e9f7ee;
-  color: #389974;
-  transform: rotate(7deg);
-}
-.avatar-stack span:nth-child(3) {
-  background: #fff1d8;
-  color: #c99235;
-}
-.welcome-footer {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.72rem;
-  color: #939aa3;
-  padding: 1.2rem 2rem 0.8rem;
+  padding: clamp(1.5rem, 6vh, 4rem) 1rem;
 }
 .login-card {
-  position: relative;
-  z-index: 3;
-  max-width: 420px;
-  width: 100%;
-  padding: 2.4rem;
+  width: min(100%, 27rem);
+  padding: clamp(1.25rem, 5vw, 2rem);
   background: #fff;
-  border: 1px solid #e9edf2;
-  border-radius: 18px;
-  margin: 2rem;
-  box-shadow: 0 15px 50px #20354f0a;
+  border: 1px solid #dce3eb;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px #17263a0a;
 }
 .login-card h1 {
-  font-size: 2rem;
+  font-size: 1.75rem;
   line-height: 1.2;
-  margin-bottom: 1rem;
+  margin-bottom: 0.5rem;
 }
 .login-card > p {
-  color: #8a929c;
-  font-size: 0.9rem;
+  color: #526176;
+  font-size: 0.875rem;
+  margin-bottom: 1.5rem;
 }
-.login-card small {
-  display: block;
-  color: #8a929c;
-  text-align: center;
-  margin-top: 1.2rem;
-  font-size: 0.72rem;
+.login-card .field > span {
+  color: #34445a;
+}
+.login-card .button {
+  background: #164d9a;
+  border-color: #164d9a;
+  box-shadow: none;
+  min-height: 44px;
+}
+.login-card .button:hover {
+  background: #103e7e;
+}
+.login-card .login-help {
+  margin: 1.5rem 0 0;
+  padding-top: 1rem;
+  border-top: 1px solid #dce3eb;
+  font-size: 0.8125rem;
 }
 .field {
   display: flex;
@@ -1178,9 +984,6 @@ tbody tr:hover {
   display: none;
 }
 @media (min-width: 1500px) {
-  .welcome-shell {
-    margin: 5rem auto;
-  }
   .main-content {
     padding-top: 2.5rem;
   }
@@ -1189,9 +992,6 @@ tbody tr:hover {
   }
 }
 @media (max-width: 1150px) {
-  .welcome-shell {
-    margin: 2rem;
-  }
   .sidebar {
     width: 220px;
   }
@@ -1227,26 +1027,6 @@ tbody tr:hover {
   }
   .stat p {
     max-width: 65%;
-  }
-  .note {
-    left: 5px;
-    top: 20px;
-  }
-  .expiry-note {
-    right: 0;
-    top: 25px;
-  }
-  .floating-card {
-    opacity: 0.85;
-  }
-  .hero-copy h1 {
-    font-size: 3rem;
-  }
-  .hero-copy {
-    padding-top: 9rem;
-  }
-  .welcome-hero {
-    min-height: 720px;
   }
   .sales-layout {
     grid-template-columns: 1.5fr 1fr;
@@ -1307,37 +1087,6 @@ tbody tr:hover {
     width: 180px;
     padding: 1rem;
   }
-  .welcome-nav {
-    padding: 1rem;
-  }
-  .nav-caption {
-    display: none;
-  }
-  .welcome-footer span:last-child {
-    display: none;
-  }
-  .hero-copy h1 {
-    font-size: 2.4rem;
-  }
-  .stock-note {
-    left: 5px;
-  }
-  .team-note {
-    right: 5px;
-  }
-  .welcome-shell {
-    margin: 1.5rem;
-  }
-  .welcome-hero {
-    min-height: 680px;
-  }
-  .welcome-hero.login-open .floating-card {
-    opacity: 0.4;
-  }
-  .login-card {
-    padding: 1.8rem;
-    margin: 1.5rem;
-  }
   .page-heading h1 {
     font-size: 1.4rem;
   }
@@ -1352,114 +1101,6 @@ tbody tr:hover {
   }
 }
 @media (max-width: 540px) {
-  .welcome-shell {
-    margin: 0;
-    border-radius: 0;
-    min-height: 100dvh;
-  }
-  .welcome-nav {
-    padding: 0.8rem 0.5rem;
-  }
-  .welcome-nav .brand {
-    font-size: 1rem;
-    gap: 0.3rem;
-  }
-  .welcome-nav .brand-sub {
-    display: none;
-  }
-  .welcome-nav .button {
-    padding: 0.6rem 0.8rem;
-    font-size: 0.75rem;
-  }
-  .welcome-hero {
-    min-height: 690px;
-  }
-  .hero-copy {
-    padding: 7rem 0.8rem 6rem;
-  }
-  .hero-copy h1 {
-    font-size: 2rem;
-    line-height: 1.2;
-  }
-  .hero-copy > p {
-    font-size: 0.8rem;
-    max-width: 270px;
-    margin: 0 auto 1.5rem;
-  }
-  .hero-assurance {
-    font-size: 0.65rem;
-  }
-  .note {
-    width: 125px;
-    top: 20px;
-    left: 10px;
-    padding: 0.8rem;
-  }
-  .note p {
-    font-size: 0.7rem;
-  }
-  .note-check {
-    width: 30px;
-    height: 30px;
-    margin: 0.5rem 0 -1.5rem;
-  }
-  .expiry-note {
-    width: 130px;
-    right: 10px;
-    top: 20px;
-    padding: 0.8rem;
-  }
-  .expiry-note strong {
-    font-size: 0.68rem;
-  }
-  .expiry-note p {
-    font-size: 0.65rem;
-  }
-  .expiry-note svg {
-    width: 18px;
-    height: 18px;
-  }
-  .tiny-pill {
-    font-size: 0.55rem;
-  }
-  .stock-note {
-    width: 180px;
-    left: -25px;
-    padding: 1rem;
-  }
-  .stock-note strong {
-    font-size: 0.65rem;
-  }
-  .stock-note > div {
-    font-size: 0.6rem;
-  }
-  .team-note {
-    width: 160px;
-    right: -15px;
-    padding: 1rem;
-  }
-  .team-note strong {
-    font-size: 0.68rem;
-  }
-  .team-note p {
-    font-size: 0.6rem;
-  }
-  .avatar-stack span {
-    width: 30px;
-    height: 30px;
-    font-size: 0.6rem;
-  }
-  .welcome-footer {
-    font-size: 0.6rem;
-    padding: 1rem 0.5rem;
-  }
-  .login-card {
-    margin: 1rem;
-    padding: 1.5rem;
-  }
-  .login-card h1 {
-    font-size: 1.7rem;
-  }
   .main-content {
     padding: 1.2rem;
   }
@@ -1668,9 +1309,4 @@ td small,
 }
 .stock-low {
   color: #95651f;
-}
-.login-card > p,
-.login-card small,
-.hero-assurance {
-  color: #667283;
 }
