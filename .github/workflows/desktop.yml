@@ -1,0 +1,68 @@
+name: Build and release offline Windows installer
+on:
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/desktop.yml', 'frontend/**', 'backend/**']
+  push:
+    branches: [feature/windows-offline-desktop]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the offline installer
+        shell: pwsh
+        run: ./desktop/build.ps1
+      - name: Install and verify packaged MySQL, Flask and React
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Start-Process ./desktop/release/PharmacyInventorySetup.exe -Wait -PassThru -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG=C:\pharmacy-setup.log'
+          if ($setup.ExitCode -ne 0) {
+            Get-Content C:\pharmacy-setup.log -Tail 120
+            throw "Installer returned $($setup.ExitCode)"
+          }
+          $app = Join-Path $env:ProgramFiles 'Pharmacy Inventory\PharmacyInventory.exe'
+          foreach ($attempt in 1..2) {
+            $verification = Start-Process $app -ArgumentList '--verify-install' -Wait -PassThru
+            if ($verification.ExitCode -ne 0) {
+              Get-ChildItem "$env:LOCALAPPDATA/PharmacyInventory/Verification" -Filter '*.log' |
+                ForEach-Object { Get-Content $_.FullName -Tail 40 }
+              throw "Packaged desktop verification failed on start $attempt"
+            }
+          }
+          Get-FileHash -Algorithm SHA256 ./desktop/release/PharmacyInventorySetup.exe |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  PharmacyInventorySetup.exe" } |
+            Set-Content -Encoding ascii ./desktop/release/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PharmacyInventorySetup-windows-x64
+          path: |
+            desktop/release/PharmacyInventorySetup.exe
+            desktop/release/SHA256SUMS.txt
+          compression-level: 0
+          if-no-files-found: error
+      - name: Publish the Windows prerelease
+        if: github.ref == 'refs/heads/feature/windows-offline-desktop' && github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $release = @(
+            'release', 'create', "desktop-0.1.0-$($env:GITHUB_SHA.Substring(0, 7))",
+            './desktop/release/PharmacyInventorySetup.exe', './desktop/release/SHA256SUMS.txt',
+            '--target', $env:GITHUB_SHA, '--prerelease', '--title', 'Pharmacy Inventory 0.1.0 for Windows',
+            '--notes', 'Offline installer for Windows x64. Create the administrator on first launch.'
+          )
+          gh @release

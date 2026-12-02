@@ -144,3 +144,11 @@ Deploy the root Dockerfile. Set the public service port to 8000, its health chec
 Set `DATABASE_URL` to a private MySQL connection using the `mysql+pymysql` driver, `RATELIMIT_STORAGE_URI` to the private Redis connection, a random `SECRET_KEY`, `COOKIE_SECURE=true`, and `TRUST_PROXY=true` for Railway's single trusted forwarding proxy. Proxy trust is disabled in the local configuration.
 
 For the initial deployment, set `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_NAME`, and a strong random `INITIAL_ADMIN_PASSWORD` through Railway variables. The bootstrap command creates an administrator only while the installation has no accounts. Subsequent runs preserve existing credentials and roles. Retrieve the initial password from the Railway web service's Variables tab and change it under Team access after signing in. Remove the initial password variable after the account is established.
+
+## Offline Windows desktop edition
+
+Download PharmacyInventorySetup.exe from the repository's Releases and run it on a 64-bit Windows computer. Setup creates a desktop shortcut and installs the bundled runtimes. A Windows administrator approves the installation once. Open the shortcut and create the first pharmacy administrator. Daily use and installation can run without an internet connection.
+
+The desktop app runs Flask and MySQL on the same computer and opens the React interface in a WebView2 window. It uses the Windows account's own database under %LOCALAPPDATA%/PharmacyInventory/Data. Use the same Windows account for daily use across pharmacy staff shifts and sign in with each staff member's separate app account. Upgrades preserve the data folder. The desktop edition uses a single Flask process and in-memory login limits. Docker remains available for development.
+
+To build from source on Windows x64 with Python 3.12, Node.js 22, Inno Setup 6, and internet access, run ./desktop/build.ps1 in PowerShell. The installer is written to desktop/release/PharmacyInventorySetup.exe. Internet access is used to assemble the installer on the build machine. The installer carries the files needed on the pharmacy PC.
