@@ -11,7 +11,7 @@ $migrations = (Resolve-Path 'backend/migrations').Path
 $freeze = @(
   '--noconfirm', '--onedir', '--windowed', '--name', 'PharmacyInventory',
   '--paths', 'backend', '--collect-data', 'webview', '--hidden-import', 'pymysql',
-  '--hidden-import', 'sqlalchemy.dialects.mysql.pymysql', '--hidden-import', 'waitress',
+  '--hidden-import', 'sqlalchemy.dialects.mysql.pymysql', '--hidden-import', 'logging.config',
   '--add-data', "$frontendAssets;frontend/dist", '--add-data', "$migrations;backend/migrations",
   '--distpath', 'desktop/build', '--workpath', 'desktop/build/work',
   '--specpath', 'desktop/build', 'desktop/launcher.py'

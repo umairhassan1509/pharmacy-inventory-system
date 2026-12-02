@@ -17,14 +17,15 @@ CloseApplications=yes
 RestartApplications=no
 
 [Files]
-Source: "payload\WebView2-x64.exe"; Flags: dontcopy
-Source: "payload\VC-redist-x64.exe"; Flags: dontcopy
+Source: "payload\WebView2-x64.exe"; Flags: dontcopy nocompression solidbreak
+Source: "payload\VC-redist-x64.exe"; Flags: dontcopy nocompression solidbreak
 Source: "build\PharmacyInventory\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "payload\mysql\bin\mysqld.exe"; DestDir: "{app}\mysql\bin"; Flags: ignoreversion
 Source: "payload\mysql\bin\mysqldump.exe"; DestDir: "{app}\mysql\bin"; Flags: ignoreversion
 Source: "payload\mysql\bin\mysql.exe"; DestDir: "{app}\mysql\bin"; Flags: ignoreversion
 Source: "payload\mysql\bin\*.dll"; DestDir: "{app}\mysql\bin"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "payload\mysql\lib\plugin\*"; DestDir: "{app}\mysql\lib\plugin"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "payload\mysql\lib\private\*"; DestDir: "{app}\mysql\lib\private"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "payload\mysql\share\*"; DestDir: "{app}\mysql\share"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "payload\mysql\LICENSE"; DestDir: "{app}\mysql"; Flags: ignoreversion
 Source: "payload\mysql\README"; DestDir: "{app}\mysql"; Flags: ignoreversion
