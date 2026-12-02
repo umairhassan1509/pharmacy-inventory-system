@@ -6,11 +6,13 @@ Set-Location (Join-Path $PSScriptRoot '..')
 npm --prefix frontend ci
 npm --prefix frontend run build
 python -m pip install -r backend/requirements.txt -r desktop/requirements.txt
+$frontendAssets = (Resolve-Path 'frontend/dist').Path
+$migrations = (Resolve-Path 'backend/migrations').Path
 $freeze = @(
   '--noconfirm', '--onedir', '--windowed', '--name', 'PharmacyInventory',
   '--paths', 'backend', '--collect-data', 'webview', '--hidden-import', 'pymysql',
   '--hidden-import', 'sqlalchemy.dialects.mysql.pymysql', '--hidden-import', 'waitress',
-  '--add-data', 'frontend/dist:frontend/dist', '--add-data', 'backend/migrations:backend/migrations',
+  '--add-data', "$frontendAssets;frontend/dist", '--add-data', "$migrations;backend/migrations",
   '--distpath', 'desktop/build', '--workpath', 'desktop/build/work',
   '--specpath', 'desktop/build', 'desktop/launcher.py'
 )

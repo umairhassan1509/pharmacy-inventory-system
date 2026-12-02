@@ -17,6 +17,8 @@ CloseApplications=yes
 RestartApplications=no
 
 [Files]
+Source: "payload\WebView2-x64.exe"; Flags: dontcopy
+Source: "payload\VC-redist-x64.exe"; Flags: dontcopy
 Source: "build\PharmacyInventory\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "payload\mysql\bin\mysqld.exe"; DestDir: "{app}\mysql\bin"; Flags: ignoreversion
 Source: "payload\mysql\bin\mysqldump.exe"; DestDir: "{app}\mysql\bin"; Flags: ignoreversion
@@ -26,8 +28,6 @@ Source: "payload\mysql\lib\plugin\*"; DestDir: "{app}\mysql\lib\plugin"; Flags: 
 Source: "payload\mysql\share\*"; DestDir: "{app}\mysql\share"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "payload\mysql\LICENSE"; DestDir: "{app}\mysql"; Flags: ignoreversion
 Source: "payload\mysql\README"; DestDir: "{app}\mysql"; Flags: ignoreversion
-Source: "payload\WebView2-x64.exe"; Flags: dontcopy
-Source: "payload\VC-redist-x64.exe"; Flags: dontcopy
 
 [Icons]
 Name: "{group}\Pharmacy Inventory"; Filename: "{app}\PharmacyInventory.exe"

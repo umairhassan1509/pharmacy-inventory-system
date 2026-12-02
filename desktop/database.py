@@ -127,12 +127,14 @@ class LocalDatabase:
             with self._connect("pharmacy_stop", "shutdown") as connection:
                 with connection.cursor() as cursor:
                     cursor.execute("SHUTDOWN")
+        except pymysql.MySQLError:
+            logging.warning("MySQL closed its shutdown connection before acknowledging the request.")
+        try:
             self.process.wait(timeout=30)
-        except (pymysql.MySQLError, subprocess.TimeoutExpired):
-            logging.warning("MySQL did not shut down normally.")
-            if self.process.poll() is None:
-                self.process.terminate()
-                self.process.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            logging.error("MySQL did not stop within the shutdown interval.")
+            self.process.terminate()
+            self.process.wait(timeout=15)
 
     def __exit__(self, *_):
         self.close()
