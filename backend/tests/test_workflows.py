@@ -245,3 +245,80 @@ def test_concurrent_sales_cannot_oversell(app, client):
     with app.app_context():
         assert db.session.get(Batch, batch).quantity == 3
         assert db.session.query(Sale).count() == 1
+
+
+def lookup_product(client, headers, name, **changes):
+    values = {
+        "name": name,
+        "category": "Test category",
+        "strength": "10 mg",
+        "minimum_stock": 5,
+        "generic_name": "Test ingredient",
+        "dosage_form": "Tablet",
+        "route": "Oral",
+        "release_type": "Immediate",
+        "conditions": ["Test condition"],
+        **changes,
+    }
+    result = client.post("/api/medicines", headers=headers, json=values)
+    assert result.status_code == 201
+    return result.json["id"]
+
+
+def test_medicine_lookup_matches_only_recorded_formulation_in_usable_stock(client):
+    headers = login(client)
+    requested = lookup_product(client, headers, "Requested brand")
+    available = lookup_product(client, headers, "Available generic", route="oral")
+    expired = lookup_product(client, headers, "Expired generic")
+    receipt(client, headers, expired, offset=-1)
+    receipt(client, headers, available)
+    for name, fields in (
+        ("Other dose", {"strength": "20 mg"}),
+        ("Other ingredient", {"generic_name": "Test ingredient and another ingredient"}),
+        ("Other form", {"dosage_form": "Capsule"}),
+        ("Other route", {"route": "Sublingual"}),
+        ("Other release", {"release_type": "Extended"}),
+        ("Incomplete entry", {"release_type": ""}),
+    ):
+        candidate = lookup_product(client, headers, name, **fields)
+        receipt(client, headers, candidate)
+
+    def search(query):
+        response = client.get("/api/medicines/lookup", query_string={"mode": "medicine", "q": query})
+        assert response.status_code == 200
+        return response.json["medicines"]
+
+    assert search("Request") == []
+    result, = search("  REQUESTED Brand   10 MG ")
+    assert result["id"] == requested
+    assert result["generic_name"] == "Test ingredient"
+    assert [match["id"] for match in result["alternatives"]] == [available]
+    receipt(client, headers, requested)
+    result, = search("Requested brand")
+    assert result["usable_stock"] == 20
+    assert result["alternatives"] == []
+
+
+def test_condition_lookup_filters_stock_and_inventory_staff_cannot_override_links(app, client):
+    headers = login(client)
+    linked = lookup_product(client, headers, "Linked product", conditions=["One condition", " Second condition "])
+    expired = lookup_product(client, headers, "Expired product", conditions=["Second condition"])
+    unrelated = lookup_product(client, headers, "Unrelated product", conditions=["Second condition variant"])
+    lookup_product(client, headers, "Out of stock", conditions=["Second condition"])
+    receipt(client, headers, linked, quantity=7)
+    receipt(client, headers, unrelated)
+    receipt(client, headers, expired, offset=-1)
+    empty = receipt(client, headers, linked, number="Empty after sale", quantity=1).json["id"]
+    sale = client.post("/api/sales", headers=headers, json={"batch_id": empty, "quantity": 1, "request_key": str(uuid4())})
+    assert sale.status_code == 201
+
+    staff = app.test_client()
+    staff_headers = login(staff, "inventory")
+    response = staff.get("/api/medicines/lookup", query_string={"mode": "condition", "q": "SECOND  condition"})
+    assert response.status_code == 200
+    assert [(row["id"], row["usable_stock"]) for row in response.json["medicines"]] == [(linked, 7)]
+    assert staff.get("/api/medicines/lookup?mode=medicine&q=Linked+product").status_code == 403
+    values = {"name": "Linked product", "category": "Updated category", "strength": "10 mg", "minimum_stock": 3}
+    assert staff.put(f"/api/medicines/{linked}", headers=staff_headers, json=values).status_code == 200
+    assert staff.put(f"/api/medicines/{linked}", headers=staff_headers, json={**values, "strength": "20 mg"}).status_code == 403
+    assert staff.put(f"/api/medicines/{linked}", headers=staff_headers, json={**values, "conditions": []}).status_code == 403

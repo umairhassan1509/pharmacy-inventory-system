@@ -7,6 +7,7 @@ A React, Flask, MySQL and Docker application based on the semester project propo
 - Staff login/logout with Argon2id password hashing, session invalidation, CSRF protection and login rate limiting.
 - Administrator-managed accounts, roles, account deactivation and password reset.
 - Medicine creation, editing, searching and minimum-stock levels.
+- Stock lookup by disease and administrator lookup of out-of-stock brands by verified generic and formulation details.
 - Batch-wise stock receiving with matching batch identity and dates.
 - Sales with FEFO recommendations, expiry checks and atomic stock deductions.
 - Near-expiry/expired alerts, usable-stock warnings and reorder suggestions.
@@ -14,6 +15,12 @@ A React, Flask, MySQL and Docker application based on the semester project propo
 - Stock, expiry and date-filtered sales reports with CSV export.
 - Configurable expiry and reorder windows.
 - Responsive workspace with a dedicated staff sign-in homepage.
+
+## Medicine stock lookup
+
+On the Medicines screen, an administrator can use the medicine form to record pharmacist-verified generic names, strengths, dosage forms, administration routes, release types, and linked disease names. Add each disease on its own line. The lookup includes records from the local catalog, including brands entered without receiving stock.
+
+Medicine-name lookup accepts the exact catalog name, with a strength appended to narrow the search. For out-of-stock entries, it shows the recorded generic name and in-stock matches with the same recorded product details. Disease-name lookup shows usable stock linked to the exact disease name. Searches ignore letter case and repeated spaces. Confirm any potential substitution or suitability with a pharmacist before dispensing.
 
 ## Structure
 

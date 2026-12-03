@@ -31,6 +31,11 @@ class Medicine(db.Model):
     category = db.Column(db.String(80), nullable=False)
     strength = db.Column(db.String(80), nullable=False)
     minimum_stock = db.Column(db.Integer, nullable=False, default=10)
+    generic_name = db.Column(db.String(160))
+    dosage_form = db.Column(db.String(80))
+    route = db.Column(db.String(80))
+    release_type = db.Column(db.String(80))
+    conditions = db.Column(db.JSON(none_as_null=True))
     __table_args__ = (db.CheckConstraint("minimum_stock >= 0"),)
 
 
