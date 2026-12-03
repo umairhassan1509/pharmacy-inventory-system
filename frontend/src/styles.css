@@ -362,29 +362,6 @@ svg {
   margin-top: auto;
   padding-top: 2rem;
 }
-.care-note {
-  background: #f8f9fb;
-  border: 1px solid #f0f2f5;
-  border-radius: 12px;
-  padding: 1rem;
-  margin: 0.5rem 0.25rem 1rem;
-}
-.care-spark {
-  font-size: 1.7rem;
-  color: #69a2f8;
-  display: block;
-  margin-bottom: 0.5rem;
-}
-.care-note strong {
-  font-size: 0.78rem;
-  font-weight: 550;
-}
-.care-note p {
-  font-size: 0.72rem;
-  color: #959ca5;
-  margin: 0.4rem 0 0;
-  line-height: 1.65;
-}
 .profile {
   border-top: 1px solid var(--line);
   padding: 1.2rem 0.5rem 0;
@@ -839,14 +816,6 @@ tbody tr:hover {
   font-size: 0.75rem;
   color: #9ca5b1;
 }
-.workspace-footer {
-  display: flex;
-  justify-content: space-between;
-  padding: 1rem 2.5rem;
-  font-size: 0.66rem;
-  color: #a4acb7;
-  border-top: 1px solid var(--line);
-}
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -909,10 +878,8 @@ tbody tr:hover {
   margin-bottom: 1rem;
   line-height: 1.6;
 }
-.sales-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) 1fr;
-  gap: 2rem;
+.form-panel {
+  max-width: 50rem;
 }
 .form-panel > h2 {
   font-size: 1.25rem;
@@ -925,28 +892,6 @@ tbody tr:hover {
 }
 .form-panel .record-form {
   padding-top: 0.5rem;
-}
-.sales-note {
-  padding: 2.5rem;
-  background: #f0f4fb;
-  border: 1px solid #e6ecf6;
-  border-radius: 15px;
-  align-self: start;
-}
-.sales-note > svg {
-  color: #84a8db;
-  margin-bottom: 1.5rem;
-}
-.sales-note h2 {
-  font-size: 1.8rem;
-}
-.sales-note h3 {
-  font-size: 1rem;
-  margin-top: 2rem;
-}
-.sales-note p {
-  font-size: 0.9rem;
-  color: #8594a7;
 }
 .pagination {
   padding: 1rem;
@@ -1028,13 +973,6 @@ tbody tr:hover {
   .stat p {
     max-width: 65%;
   }
-  .sales-layout {
-    grid-template-columns: 1.5fr 1fr;
-    gap: 1rem;
-  }
-  .sales-note {
-    padding: 1.5rem;
-  }
 }
 @media (max-width: 800px) {
   .sidebar {
@@ -1089,15 +1027,6 @@ tbody tr:hover {
   }
   .page-heading h1 {
     font-size: 1.4rem;
-  }
-  .workspace-footer {
-    padding: 1rem 1.5rem;
-  }
-  .sales-layout {
-    grid-template-columns: 1fr;
-  }
-  .sales-note {
-    display: none;
   }
 }
 @media (max-width: 540px) {
@@ -1188,13 +1117,6 @@ tbody tr:hover {
   th,
   td {
     padding: 1rem;
-  }
-  .workspace-footer {
-    padding: 1rem 1.2rem;
-    font-size: 0.6rem;
-  }
-  .workspace-footer span {
-    display: none;
   }
   .topbar {
     padding: 0 1rem;
