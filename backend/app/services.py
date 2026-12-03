@@ -81,6 +81,9 @@ def medicine_rows(query="", *, include_lookup=False):
         )
         if include_lookup:
             rows[-1].update(
+                brand=med.brand,
+                barcode=med.barcode,
+                prescription_register=med.prescription_register,
                 generic_name=med.generic_name,
                 dosage_form=med.dosage_form,
                 route=med.route,

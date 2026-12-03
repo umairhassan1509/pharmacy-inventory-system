@@ -6,6 +6,7 @@ import {
   Layers,
   ShoppingBag,
   History,
+  ClipboardList,
   ChartNoAxesCombined,
   Users,
   Settings,
@@ -15,12 +16,13 @@ import {
   Menu,
   X,
   Download,
-  Pencil,
   Bell,
 } from "lucide-react";
 import { api } from "./api";
 import Auth from "./Auth";
 import Dashboard from "./Dashboard";
+import Catalog, { catalogGroups } from "./Catalog";
+import PrescriptionRegister from "./PrescriptionRegister";
 import MedicineLookup from "./MedicineLookup";
 import RecordForm from "./Forms";
 import { Badge, Empty, ErrorMessage, Modal, Table } from "./components/UI";
@@ -30,13 +32,15 @@ const navigation = [
   ["medicines", "Medicines", Package],
   ["batches", "Batches & expiry", Layers],
   ["sales", "Record sales", ShoppingBag],
+  ["prescriptions", "Prescription register", ClipboardList],
   ["history", "Stock history", History],
   ["reports", "Reports", ChartNoAxesCombined],
   ["users", "Team access", Users],
 ];
 const titles = {
   dashboard: "A little clarity, every day.",
-  medicines: "Your medicine inventory.",
+  medicines: "Medicines and products",
+  prescriptions: "Prescription sales register",
   batches: "Every batch, accounted for.",
   sales: "A sale with stock in sight.",
   history: "A record of every change.",
@@ -169,11 +173,7 @@ export default function App() {
         }}
       />
     );
-  const filteredMedicines = medicines.filter((m) =>
-    `${m.name} ${m.generic_name ?? ""} ${m.category} ${m.strength}`
-      .toLowerCase()
-      .includes(query.toLowerCase()),
-  );
+  const groups = page === "medicines" ? catalogGroups(medicines, query) : [];
   const filteredBatches = batches.filter(
     (b) =>
       (!status || b.status === status) &&
@@ -210,7 +210,7 @@ export default function App() {
           {navigation
             .filter(([id]) => id !== "users" || user.role === "admin")
             .filter(([id]) => id !== "reports" || canReport)
-            .filter(([id]) => id !== "sales" || canSell)
+            .filter(([id]) => !["sales", "prescriptions"].includes(id) || canSell)
             .map(([id, label, Icon]) => (
               <button
                 key={id}
@@ -309,7 +309,7 @@ export default function App() {
                 onClick={() => setModal({ type: "medicine" })}
               >
                 <Plus size={17} />
-                Add medicine
+                Add product
               </button>
             )}
             {page === "batches" && canReceive && (
@@ -369,7 +369,7 @@ export default function App() {
                     aria-label="Search inventory"
                     placeholder={
                       page === "medicines"
-                        ? "Search medicines…"
+                        ? "Search brand, product, or barcode…"
                         : "Search medicine or batch…"
                     }
                     value={query}
@@ -401,52 +401,17 @@ export default function App() {
                 )}
                 <span className="result-count">
                   {page === "medicines"
-                    ? filteredMedicines.length
+                    ? groups.length
                     : filteredBatches.length}{" "}
                   records
                 </span>
               </div>
               {page === "medicines" ? (
-                <Table
-                  columns={[
-                    "Medicine",
-                    "Category",
-                    "Usable stock",
-                    "Minimum",
-                    "Reorder suggestion",
-                    ...(canReceive ? ["Action"] : []),
-                  ]}
-                  rows={filteredMedicines}
-                  empty="Add your first medicine to begin tracking stock."
-                  render={(m) => (
-                    <tr key={m.id}>
-                      <td>
-                        <strong>{m.name}</strong>
-                        <small>{m.strength}</small>
-                      </td>
-                      <td>{m.category}</td>
-                      <td>
-                        <span className={m.low_stock ? "stock-low" : ""}>
-                          {m.usable_stock} units
-                        </span>
-                      </td>
-                      <td>{m.minimum_stock}</td>
-                      <td>{m.reorder_quantity} units</td>
-                      {canReceive && (
-                        <td>
-                          <button
-                            className="icon-button"
-                            aria-label={`Edit ${m.name}`}
-                            onClick={() =>
-                              setModal({ type: "medicine", record: m })
-                            }
-                          >
-                            <Pencil size={17} />
-                          </button>
-                        </td>
-                      )}
-                    </tr>
-                  )}
+                <Catalog
+                  groups={groups}
+                  query={query}
+                  onEdit={canReceive ? (record) => setModal({ type: "medicine", record }) : undefined}
+                  onAdd={canReceive ? (brand, category) => setModal({ type: "medicine", brand, category }) : undefined}
                 />
               ) : (
                 <Table
@@ -506,9 +471,11 @@ export default function App() {
                   type="sale"
                   medicines={medicines}
                   batches={batches}
-                  onSaved={() => {
+                  onSaved={(result) => {
                     setRefresh((r) => r + 1);
-                    setNotice("Sale recorded and stock updated.");
+                    setNotice(result.register_number
+                      ? `Sale recorded. Prescription register entry #${result.register_number}.`
+                      : "Sale recorded and stock updated.");
                   }}
                   onClose={() => navigate("dashboard")}
                 />
@@ -528,6 +495,7 @@ export default function App() {
               </aside>
             </div>
           )}
+          {page === "prescriptions" && canSell && <PrescriptionRegister refresh={refresh} />}
           {page === "history" && (
             <section className="panel">
               <header className="panel-header">
@@ -694,7 +662,7 @@ export default function App() {
         <Modal
           title={
             {
-              medicine: modal.record ? "Edit medicine" : "Add medicine",
+              medicine: modal.record ? "Edit product" : modal.brand ? "Add variant" : "Add product",
               receive: "Receive stock",
               sale: "Record sale",
               adjust: "Adjust stock",

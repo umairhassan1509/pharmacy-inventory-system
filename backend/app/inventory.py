@@ -1,4 +1,5 @@
 from datetime import date
+import re
 from flask import Blueprint, abort, g, jsonify, request
 from sqlalchemy import update
 from sqlalchemy.orm import joinedload
@@ -144,6 +145,34 @@ def save_medicine(medicine_id=None):
         lookup_key(name), lookup_key(strength)
     ) != (lookup_key(med.name), lookup_key(med.strength))
     update_lookup_fields(med, data, identity_changed)
+    if "prescription_register" in data:
+        if g.user.role != "admin":
+            abort(403, "Only the administrator can change prescription register settings.")
+        if type(data["prescription_register"]) is not bool:
+            abort(400, "Prescription register must be true or false.")
+        med.prescription_register = data["prescription_register"]
+
+    if "brand" in data:
+        brand = data["brand"]
+        if not isinstance(brand, str) or len(" ".join(brand.split())) > 120:
+            abort(400, "Brand or product family must be at most 120 characters.")
+        med.brand = " ".join(brand.split()) or None
+
+    if "barcode" in data:
+        barcode = data["barcode"]
+        if not isinstance(barcode, str):
+            abort(400, "Enter a valid barcode.")
+        barcode = barcode.strip().upper()
+        if barcode and not re.fullmatch(r"[A-Z0-9._-]{1,64}", barcode):
+            abort(400, "Barcode must contain up to 64 letters, digits, periods, underscores, or hyphens.")
+        if barcode and db.session.scalar(
+            db.select(Medicine.id).where(
+                Medicine.barcode == barcode,
+                Medicine.id != (medicine_id or 0),
+            )
+        ):
+            abort(409, "That barcode is already assigned to another product.")
+        med.barcode = barcode or None
     med.name = name
     med.category = text(data, "category", 80)
     med.strength = strength

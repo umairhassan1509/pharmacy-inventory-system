@@ -1,12 +1,71 @@
-from datetime import date
-from flask import Blueprint, abort, g, jsonify
+from datetime import date, timezone
+from flask import Blueprint, abort, g, jsonify, request
 from sqlalchemy import update
+from sqlalchemy.orm import joinedload
 from .extensions import db
-from .models import Batch, Movement, Sale
+from .models import Batch, Medicine, Movement, PrescriptionSale, Sale
 from .security import roles_required
-from .validation import body, integer, request_key
+from .validation import body, day, integer, request_key, text
 
 sales = Blueprint("sales", __name__, url_prefix="/api")
+
+
+def prescription_details(data):
+    if not isinstance(data, dict) or data.get("verified") is not True:
+        abort(400, "Verify the signed prescription and complete the register details.")
+    prescribed_on = day(data, "prescription_date")
+    if prescribed_on > date.today():
+        abort(400, "Prescription date cannot be in the future.")
+    fields = {
+        "patient_name": 120,
+        "patient_address": 250,
+        "collector_name": 120,
+        "prescriber_name": 120,
+        "prescription_reference": 120,
+        "manufacturer": 120,
+    }
+    details = {field: text(data, field, limit) for field, limit in fields.items()}
+    for field, limit in (
+        ("collector_address", 250),
+        ("collector_phone", 40),
+        ("prescriber_registration", 80),
+    ):
+        value = data.get(field, "")
+        if not isinstance(value, str) or len(value.strip()) > limit:
+            abort(400, f"{field} must be at most {limit} characters.")
+        details[field] = value.strip()
+    details["prescription_date"] = prescribed_on.isoformat()
+    return details
+
+
+@sales.get("/prescription-register")
+@roles_required("pharmacist")
+def prescription_register():
+    try:
+        page = int(request.args.get("page", 1))
+    except ValueError:
+        abort(400, "Invalid page.")
+    result = db.paginate(
+        db.select(PrescriptionSale)
+        .options(joinedload(PrescriptionSale.sale))
+        .order_by(PrescriptionSale.id.desc()),
+        page=max(1, page),
+        per_page=30,
+        error_out=False,
+    )
+    return jsonify(
+        pages=result.pages,
+        page=result.page,
+        entries=[
+            {
+                **entry.details,
+                "register_number": entry.id,
+                "sold_at": entry.sale.created_at.replace(tzinfo=timezone.utc).isoformat(),
+                "quantity": entry.sale.quantity,
+            }
+            for entry in result.items
+        ],
+    )
 
 
 @sales.post("/sales")
@@ -23,7 +82,34 @@ def record_sale():
             g.user.id,
         ):
             abort(409, "Request key has already been used for a different sale.")
-        return jsonify(id=prior.id, replayed=True)
+        entry = db.session.scalar(
+            db.select(PrescriptionSale).where(PrescriptionSale.sale_id == prior.id)
+        )
+        details = data.get("prescription")
+        if entry or details is not None:
+            if not entry or details is None or any(
+                entry.details.get(field, "") != value
+                for field, value in prescription_details(details).items()
+            ):
+                abort(409, "Request key has already been used with different prescription details.")
+        response = {"id": prior.id, "replayed": True}
+        if entry:
+            response["register_number"] = entry.id
+        return jsonify(response)
+
+    # Lock the catalog entry against a concurrent change to the register requirement.
+    medicine = db.session.scalar(
+        db.select(Medicine)
+        .join(Batch, Batch.medicine_id == Medicine.id)
+        .where(Batch.id == batch_id)
+        .with_for_update()
+    )
+    details = None
+    if medicine and medicine.prescription_register:
+        details = prescription_details(data.get("prescription"))
+    elif data.get("prescription") is not None:
+        abort(409, "This product is not marked for the prescription register. Refresh and check your selection.")
+
     # One guarded UPDATE prevents concurrent cashiers from overselling a batch.
     changed = db.session.execute(
         update(Batch)
@@ -52,5 +138,27 @@ def record_sale():
             request_key=key,
         )
     )
+    response = {}
+    if details is not None:
+        batch = db.session.get(Batch, batch_id)
+        purchased = sum(db.session.scalars(
+            db.select(Movement.quantity)
+            .where(Movement.batch_id == batch_id, Movement.kind == "received")
+            .with_for_update()
+        ))
+        details.update(
+            medicine=medicine.name,
+            strength=medicine.strength,
+            batch_number=batch.number,
+            expiry_date=batch.expiry_date.isoformat(),
+            batch_quantity_received=int(purchased),
+            batch_balance=batch.quantity,
+            recorded_by=g.user.name,
+        )
+        db.session.flush()
+        entry = PrescriptionSale(sale_id=sale.id, details=details)
+        db.session.add(entry)
+        db.session.flush()
+        response["register_number"] = entry.id
     db.session.commit()
-    return jsonify(id=sale.id), 201
+    return jsonify(id=sale.id, **response), 201

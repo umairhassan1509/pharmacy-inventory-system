@@ -31,6 +31,11 @@ class Medicine(db.Model):
     category = db.Column(db.String(80), nullable=False)
     strength = db.Column(db.String(80), nullable=False)
     minimum_stock = db.Column(db.Integer, nullable=False, default=10)
+    brand = db.Column(db.String(120))
+    barcode = db.Column(db.String(64), index=True, unique=True)
+    prescription_register = db.Column(
+        db.Boolean, nullable=False, default=False, server_default=db.false()
+    )
     generic_name = db.Column(db.String(160))
     dosage_form = db.Column(db.String(80))
     route = db.Column(db.String(80))
@@ -67,6 +72,14 @@ class Sale(db.Model):
     request_key = db.Column(db.String(64), unique=True, nullable=False)
     batch = db.relationship(Batch)
     __table_args__ = (db.CheckConstraint("quantity > 0"),)
+
+
+class PrescriptionSale(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    sale_id = db.Column(db.Integer, db.ForeignKey("sale.id"), nullable=False)
+    details = db.Column(db.JSON, nullable=False)
+    sale = db.relationship(Sale)
+    __table_args__ = (db.UniqueConstraint("sale_id", name="uq_prescription_sale"),)
 
 
 class Movement(db.Model):
