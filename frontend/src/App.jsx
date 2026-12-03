@@ -234,15 +234,10 @@ export default function App() {
             ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="care-note">
-            <span className="care-spark">✦</span>
-            <strong>A step ahead of expiry.</strong>
-            <p>Review your earliest-expiring batches before every sale.</p>
-          </div>
           {user.role === "admin" && (
             <button onClick={openSettings}>
               <Settings size={18} />
-              Workspace settings
+              Settings
             </button>
           )}
           <button onClick={logout}>
@@ -467,39 +462,24 @@ export default function App() {
             </section>
           )}
           {page === "sales" && (
-            <div className="sales-layout">
-              <section className="panel form-panel">
-                <h2>Record a sale</h2>
-                <p className="muted">
-                  Choose a medicine. FEFO suggests the earliest-expiring
-                  eligible batch.
-                </p>
-                <RecordForm
-                  key={refresh}
-                  type="sale"
-                  medicines={medicines}
-                  batches={batches}
-                  onSaved={(result) => {
-                    setRefresh((r) => r + 1);
-                    setNotice(saleNotice(result));
-                  }}
-                  onClose={() => navigate("dashboard")}
-                />
-              </section>
-              <aside className="sales-note">
-                <ShoppingBag size={36} />
-                <h2>Every unit counts.</h2>
-                <p>
-                  Expired and empty batches are excluded from selection. Stock
-                  availability is checked again when you save.
-                </p>
-                <h3>Follow FEFO</h3>
-                <p>
-                  First Expiry, First Out helps your team prioritize eligible
-                  batches approaching expiry.
-                </p>
-              </aside>
-            </div>
+            <section className="panel form-panel">
+              <h2>Record a sale</h2>
+              <p className="muted">
+                Choose a medicine. FEFO suggests the earliest-expiring
+                eligible batch.
+              </p>
+              <RecordForm
+                key={refresh}
+                type="sale"
+                medicines={medicines}
+                batches={batches}
+                onSaved={(result) => {
+                  setRefresh((r) => r + 1);
+                  setNotice(saleNotice(result));
+                }}
+                onClose={() => navigate("dashboard")}
+              />
+            </section>
           )}
           {page === "prescriptions" && canSell && <PrescriptionRegister refresh={refresh} />}
           {page === "history" && (
@@ -659,10 +639,6 @@ export default function App() {
             </section>
           )}
         </main>
-        <footer className="workspace-footer">
-          Pharmacy Inventory & Expiry Prevention System
-          <span>Care in every detail.</span>
-        </footer>
       </div>
       {modal && (
         <Modal
@@ -673,7 +649,7 @@ export default function App() {
               sale: "Record sale",
               adjust: "Adjust stock",
               user: modal.record ? "Manage team member" : "Add team member",
-              settings: "Workspace settings",
+              settings: "Settings",
             }[modal.type]
           }
           onClose={() => setModal(null)}
