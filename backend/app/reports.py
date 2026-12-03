@@ -123,6 +123,7 @@ def report():
                 batch=s.batch.number,
                 quantity=s.quantity,
                 user_id=s.user_id,
+                invoice_number=s.invoice_id,
                 created_at=s.created_at.isoformat(),
                 **sale_amounts(s),
             )

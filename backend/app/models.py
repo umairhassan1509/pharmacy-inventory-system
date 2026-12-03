@@ -62,6 +62,15 @@ class Batch(db.Model):
     )
 
 
+class Invoice(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=now)
+    request_key = db.Column(db.String(64), unique=True, nullable=False)
+    request_digest = db.Column(db.String(64), nullable=False)
+    receipt = db.Column(db.JSON, nullable=False)
+
+
 class Sale(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     batch_id = db.Column(db.Integer, db.ForeignKey("batch.id"), nullable=False)
@@ -75,6 +84,9 @@ class Sale(db.Model):
     discount_bps = db.Column(db.Integer)
     discount_minor = db.Column(db.BigInteger)
     total_minor = db.Column(db.BigInteger)
+    invoice_id = db.Column(
+        db.Integer, db.ForeignKey("invoice.id", name="fk_sale_invoice_id"), index=True
+    )
     batch = db.relationship(Batch)
     __table_args__ = (db.CheckConstraint("quantity > 0"),)
 

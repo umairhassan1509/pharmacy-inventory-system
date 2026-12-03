@@ -67,6 +67,28 @@ assert stock['usable_stock'] == 5 and stock['low_stock']
 assert request('/api/dashboard')['sold_today'] >= 15
 assert request('/api/movements')['total'] >= 2
 assert b'CI Paracetamol' in request('/api/reports?kind=stock&format=csv')
+request(f'/api/medicines/{medicine}', 'PUT', {
+    'name': 'CI Paracetamol', 'strength': '500 mg', 'category': 'Analgesic',
+    'minimum_stock': 10, 'unit_price': '10.00',
+})
+second = request('/api/medicines', 'POST', {
+    'name': 'CI Inventory Item', 'strength': '1 unit', 'category': 'General',
+    'minimum_stock': 0, 'unit_price': '20.00',
+}, 201)['id']
+second_batch = request('/api/receipts', 'POST', {
+    **receipt, 'medicine_id': second, 'number': 'CI-2', 'request_key': str(uuid4()),
+}, 201)['id']
+bill = {
+    'request_key': str(uuid4()),
+    'items': [
+        {'batch_id': batch_id, 'quantity': 1, 'expected_pricing': request(f'/api/fefo/{product}')['pricing']}
+        for product, batch_id in ((medicine, batch), (second, second_batch))
+    ],
+}
+saved_bill = request('/api/invoices', 'POST', bill, 201)['invoice']
+assert saved_bill['total_pkr'] == '30.00' and len(saved_bill['items']) == 2
+assert request('/api/invoices', 'POST', bill)['replayed']
+assert request(f"/api/invoices/{saved_bill['number']}")['invoice'] == saved_bill
 request('/api/auth/logout', 'POST', {})
 request('/api/medicines', expected=401)
 assert b'<div id="root">' in request('/')
