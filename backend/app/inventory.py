@@ -5,16 +5,128 @@ from sqlalchemy.orm import joinedload
 from .extensions import db
 from .models import Batch, Medicine, Movement
 from .security import roles_required
-from .services import batch_dict, medicine_rows
+from .services import batch_dict, medicine_rows, medicine_stock
 from .validation import body, day, integer, request_key, text
 
 inventory = Blueprint("inventory", __name__, url_prefix="/api")
 
 
+CATALOG_FIELDS = {"generic_name": 160, "dosage_form": 80, "route": 80, "release_type": 80}
+CONDITION_LIMIT = 40
+
+
+def lookup_key(value):
+    return " ".join((value or "").split()).casefold()
+
+
+def product_key(medicine):
+    parts = (
+        medicine.generic_name,
+        medicine.strength,
+        medicine.dosage_form,
+        medicine.route,
+        medicine.release_type,
+    )
+    if all(parts):
+        return tuple(map(lookup_key, parts))
+    return None
+
+
+def stock_match(medicine, quantity):
+    return {
+        "id": medicine.id,
+        "name": medicine.name,
+        "generic_name": medicine.generic_name,
+        "strength": medicine.strength,
+        "dosage_form": medicine.dosage_form,
+        "route": medicine.route,
+        "release_type": medicine.release_type,
+        "usable_stock": int(quantity),
+    }
+
+
 @inventory.get("/medicines")
 @roles_required()
 def medicines():
-    return jsonify(medicines=medicine_rows(request.args.get("q", "")[:120]))
+    return jsonify(
+        medicines=medicine_rows(request.args.get("q", "")[:120], include_lookup=True)
+    )
+
+
+@inventory.get("/medicines/lookup")
+@roles_required()
+def lookup_medicines():
+    mode = request.args.get("mode")
+    query = lookup_key(text(request.args, "q", 200))
+    if mode not in ("medicine", "condition"):
+        abort(400, "Choose medicine name or disease name.")
+    if mode == "medicine" and g.user.role != "admin":
+        abort(403, "Only the administrator can look up generic stock matches.")
+
+    rows = list(db.session.execute(medicine_stock().order_by(Medicine.name, Medicine.id)))
+    if mode == "condition":
+        return jsonify(
+            medicines=[
+                stock_match(med, quantity)
+                for med, quantity in rows
+                if quantity > 0 and query in map(lookup_key, med.conditions or [])
+            ]
+        )
+
+    matches = []
+    for med, quantity in rows:
+        if query not in (lookup_key(med.name), lookup_key(f"{med.name} {med.strength}")):
+            continue
+        key = product_key(med)
+        alternatives = []
+        if not quantity and key is not None:
+            alternatives = [
+                stock_match(candidate, stock)
+                for candidate, stock in rows
+                if stock > 0 and candidate.id != med.id and product_key(candidate) == key
+            ]
+        item = stock_match(med, quantity)
+        item["alternatives"] = alternatives
+        matches.append(item)
+    return jsonify(medicines=matches)
+
+
+def update_lookup_fields(med, data, identity_changed):
+    if g.user.role != "admin":
+        if CATALOG_FIELDS.keys() & data.keys() or "conditions" in data:
+            abort(403, "Only the administrator can edit medicine lookup details.")
+        if identity_changed and (
+            med.conditions or any(getattr(med, field) for field in CATALOG_FIELDS)
+        ):
+            abort(403, "Ask the administrator to review the lookup details before changing this medicine's name or strength.")
+        return
+
+    for field, maximum in CATALOG_FIELDS.items():
+        if field in data:
+            value = data[field]
+            if not isinstance(value, str) or len(value.strip()) > maximum or any(
+                character in value for character in "\r\n"
+            ):
+                abort(400, f"{field} must be a single line of at most {maximum} characters.")
+            setattr(med, field, value.strip() or None)
+        elif identity_changed:
+            setattr(med, field, None)
+
+    if "conditions" in data:
+        values = data["conditions"]
+        if not isinstance(values, list) or len(values) > CONDITION_LIMIT:
+            abort(400, f"Enter up to {CONDITION_LIMIT} disease names.")
+        conditions = {}
+        for value in values:
+            if not isinstance(value, str) or "\n" in value or "\r" in value:
+                abort(400, "Enter one disease name per line.")
+            name = " ".join(value.split())
+            if not name or len(name) > 120:
+                abort(400, "Each disease name must be between 1 and 120 characters.")
+            conditions.setdefault(lookup_key(name), name)
+        med.conditions = list(conditions.values()) or None
+    elif identity_changed:
+        med.conditions = None
 
 
 @inventory.route("/medicines", methods=["POST"])
@@ -22,10 +134,19 @@ def medicines():
 @roles_required("inventory")
 def save_medicine(medicine_id=None):
     data = body()
-    med = db.get_or_404(Medicine, medicine_id) if medicine_id else Medicine()
-    med.name = text(data, "name")
+    med = (
+        db.get_or_404(Medicine, medicine_id, with_for_update=True)
+        if medicine_id
+        else Medicine()
+    )
+    name, strength = text(data, "name"), text(data, "strength", 80)
+    identity_changed = medicine_id is not None and (
+        lookup_key(name), lookup_key(strength)
+    ) != (lookup_key(med.name), lookup_key(med.strength))
+    update_lookup_fields(med, data, identity_changed)
+    med.name = name
     med.category = text(data, "category", 80)
-    med.strength = text(data, "strength", 80)
+    med.strength = strength
     med.minimum_stock = integer(data, "minimum_stock")
     db.session.add(med)
     db.session.commit()

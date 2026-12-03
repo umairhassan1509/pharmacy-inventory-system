@@ -21,6 +21,7 @@ import {
 import { api } from "./api";
 import Auth from "./Auth";
 import Dashboard from "./Dashboard";
+import MedicineLookup from "./MedicineLookup";
 import RecordForm from "./Forms";
 import { Badge, Empty, ErrorMessage, Modal, Table } from "./components/UI";
 
@@ -169,7 +170,7 @@ export default function App() {
       />
     );
   const filteredMedicines = medicines.filter((m) =>
-    `${m.name} ${m.category} ${m.strength}`
+    `${m.name} ${m.generic_name ?? ""} ${m.category} ${m.strength}`
       .toLowerCase()
       .includes(query.toLowerCase()),
   );
@@ -355,6 +356,9 @@ export default function App() {
               onNavigate={navigate}
               onAction={(type) => setModal({ type })}
             />
+          )}
+          {page === "medicines" && (
+            <MedicineLookup key={refresh} canFindAlternatives={user.role === "admin"} />
           )}
           {["medicines", "batches"].includes(page) && (
             <section className="panel">
@@ -702,6 +706,7 @@ export default function App() {
         >
           <RecordForm
             {...modal}
+            canEditLookup={user.role === "admin"}
             medicines={medicines}
             batches={batches}
             onSaved={saved}

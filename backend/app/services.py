@@ -33,13 +33,19 @@ def batch_dict(batch):
     )
 
 
-def medicine_rows(query=""):
+def medicine_stock():
     usable = (
         db.select(Batch.medicine_id, func.sum(Batch.quantity).label("usable"))
         .where(Batch.expiry_date >= date.today())
         .group_by(Batch.medicine_id)
         .subquery()
     )
+    return db.select(Medicine, func.coalesce(usable.c.usable, 0)).outerjoin(
+        usable, usable.c.medicine_id == Medicine.id
+    )
+
+
+def medicine_rows(query="", *, include_lookup=False):
     since = datetime.now(timezone.utc) - timedelta(days=30)
     sold = (
         db.select(Batch.medicine_id, func.sum(Sale.quantity).label("sold"))
@@ -48,12 +54,8 @@ def medicine_rows(query=""):
         .group_by(Batch.medicine_id)
         .subquery()
     )
-    stmt = (
-        db.select(
-            Medicine, func.coalesce(usable.c.usable, 0), func.coalesce(sold.c.sold, 0)
-        )
-        .outerjoin(usable, usable.c.medicine_id == Medicine.id)
-        .outerjoin(sold, sold.c.medicine_id == Medicine.id)
+    stmt = medicine_stock().add_columns(func.coalesce(sold.c.sold, 0)).outerjoin(
+        sold, sold.c.medicine_id == Medicine.id
     )
     if query:
         stmt = stmt.where(Medicine.name.contains(query, autoescape=True))
@@ -77,4 +79,12 @@ def medicine_rows(query=""):
                 reorder_quantity=max(0, target - int(quantity)),
             )
         )
+        if include_lookup:
+            rows[-1].update(
+                generic_name=med.generic_name,
+                dosage_form=med.dosage_form,
+                route=med.route,
+                release_type=med.release_type,
+                conditions=med.conditions or [],
+            )
     return rows

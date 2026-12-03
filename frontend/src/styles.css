@@ -1310,3 +1310,57 @@ td small,
 .stock-low {
   color: #95651f;
 }
+
+.medicine-lookup {
+  margin-bottom: 1rem;
+  padding: 1.2rem;
+}
+.medicine-lookup h2 {
+  margin-bottom: 0.75rem;
+  font-size: 1.1rem;
+}
+.lookup-form {
+  display: flex;
+  align-items: end;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+.lookup-form .field {
+  margin-bottom: 0;
+}
+.lookup-form .lookup-query {
+  flex: 1 1 15rem;
+  min-width: 0;
+}
+.lookup-results {
+  margin-top: 1rem;
+}
+.lookup-results p {
+  margin: 0.7rem 0;
+}
+.lookup-results article + article {
+  border-top: 1px solid var(--line);
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+.lookup-results h3 {
+  margin-bottom: 0.5rem;
+}
+.lookup-results td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lookup-fields {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-width: 0;
+  margin: 1rem 0;
+  padding: 1rem;
+}
+.lookup-fields legend {
+  padding-inline: 0.3rem;
+  font-weight: 600;
+}
+.lookup-fields .field:last-child {
+  margin-bottom: 0;
+}
