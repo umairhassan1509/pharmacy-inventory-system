@@ -25,6 +25,7 @@ import Catalog, { catalogGroups } from "./Catalog";
 import PrescriptionRegister from "./PrescriptionRegister";
 import MedicineLookup from "./MedicineLookup";
 import RecordForm from "./Forms";
+import Checkout from "./Checkout";
 import { Badge, Empty, ErrorMessage, Modal, Table } from "./components/UI";
 
 const navigation = [
@@ -315,7 +316,7 @@ export default function App() {
                   </button>
                 )}
                 {canSell && (
-                  <button className="button outline" onClick={() => setModal({ type: "sale" })}>
+                  <button className="button outline" onClick={() => navigate("sales")}>
                     <ShoppingBag size={17} />
                     Record sale
                   </button>
@@ -472,25 +473,13 @@ export default function App() {
               )}
             </section>
           )}
-          {page === "sales" && (
-            <section className="panel form-panel">
-              <h2>Record a sale</h2>
-              <p className="muted">
-                Choose a medicine. FEFO suggests the earliest-expiring
-                eligible batch.
-              </p>
-              <RecordForm
-                key={refresh}
-                type="sale"
-                medicines={medicines}
-                batches={batches}
-                onSaved={(result) => {
-                  setRefresh((r) => r + 1);
-                  setNotice(saleNotice(result));
-                }}
-                onClose={() => navigate("dashboard")}
-              />
-            </section>
+          {page === "sales" && canSell && (
+            <Checkout
+              medicines={medicines}
+              batches={batches}
+              onSaved={() => setRefresh((value) => value + 1)}
+              onSingleSale={() => setModal({ type: "sale" })}
+            />
           )}
           {page === "prescriptions" && canSell && <PrescriptionRegister refresh={refresh} />}
           {page === "history" && (

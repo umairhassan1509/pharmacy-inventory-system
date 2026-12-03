@@ -22,7 +22,9 @@ export async function api(path, options = {}) {
   if (!response.ok) {
     if (response.status === 401 && path !== "/auth/login")
       window.dispatchEvent(new Event("session-expired"));
-    throw new Error(result.error || "The request could not be completed.");
+    const error = new Error(result.error || "The request could not be completed.");
+    error.status = response.status;
+    throw error;
   }
   return result;
 }

@@ -1,18 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, operationKey } from "./api";
 import { ErrorMessage, Field } from "./components/UI";
-
-const prescriptionFields = [
-  ["patient_name", "Patient name", 120],
-  ["patient_address", "Patient address", 250],
-  ["collector_name", "Person collecting the medicine", 120],
-  ["collector_address", "Collector address (if different)", 250, true],
-  ["collector_phone", "Collector phone (optional)", 40, true],
-  ["prescriber_name", "Prescriber name", 120],
-  ["prescriber_registration", "Prescriber registration number (optional)", 80, true],
-  ["prescription_reference", "Prescription or filing reference", 120],
-  ["manufacturer", "Manufacturer", 120],
-];
+import PrescriptionFields, { readPrescription } from "./PrescriptionFields";
 
 function amount(value) {
   return `${value / 100n}.${String(value % 100n).padStart(2, "0")}`;
@@ -93,7 +82,8 @@ export default function RecordForm({
     if (type === "sale" && !pricing) return;
     setBusy(true);
     setError("");
-    const values = Object.fromEntries(new FormData(e.currentTarget));
+    const form = new FormData(e.currentTarget);
+    const values = Object.fromEntries(form);
     for (const key of [
       "minimum_stock",
       "medicine_id",
@@ -109,10 +99,8 @@ export default function RecordForm({
     if (type === "medicine" && canEditLookup)
       values.prescription_register = values.prescription_register === "on";
     if (registered) {
-      const fields = [...prescriptionFields.map(([name]) => name), "prescription_date"];
-      values.prescription = Object.fromEntries(fields.map((name) => [name, values[name]]));
-      values.prescription.verified = values.verified === "on";
-      for (const name of [...fields, "verified"]) delete values[name];
+      values.prescription = readPrescription(form);
+      for (const name of Object.keys(values.prescription)) delete values[name];
     }
     if (type === "sale") values.expected_pricing = pricing;
     if (type === "user") values.active = values.active === "true";
@@ -391,28 +379,7 @@ export default function RecordForm({
               Reload pricing
             </button>
           </section>
-          {registered && (
-            <fieldset className="lookup-fields" key={medicine}>
-              <legend>Prescription register</legend>
-              <div className="form-grid">
-                {prescriptionFields.map(([name, label, maxLength, optional]) => (
-                  <Field
-                    key={name}
-                    name={name}
-                    label={label}
-                    maxLength={maxLength}
-                    autoComplete="off"
-                    required={!optional}
-                  />
-                ))}
-                <Field name="prescription_date" label="Prescription date" type="date" required />
-              </div>
-              <label className="check-label">
-                <input type="checkbox" name="verified" required />
-                I have checked the signed prescription and recorded its reference.
-              </label>
-            </fieldset>
-          )}
+          {registered && <PrescriptionFields key={medicine} />}
         </>
       )}
       {type === "adjust" && (

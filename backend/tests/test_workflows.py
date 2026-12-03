@@ -439,3 +439,73 @@ def test_admin_sets_discount_and_staff_sales_use_the_saved_value(app, client):
     assert staff.post("/api/sales", headers=staff_headers, json={
         "batch_id": unpriced_batch, "quantity": 1, "request_key": str(uuid4()),
     }).status_code == 409
+
+
+def test_checkout_saves_one_receipt_and_replays_without_deducting_stock_twice(app, client):
+    headers = login(client)
+    client.put("/api/settings", headers=headers, json={
+        "near_expiry_days": 7, "reorder_days": 30, "discount_percent": "10",
+    })
+    products = [
+        lookup_product(client, headers, "First product", unit_price="10.01"),
+        lookup_product(client, headers, "Second product", unit_price="35.00", prescription_register=True),
+    ]
+    batch_ids = [receipt(client, headers, med, quantity=5).json["id"] for med in products]
+    lines = [
+        {"batch_id": batch, "quantity": quantity, "expected_pricing": client.get(f"/api/fefo/{med}").json["pricing"]}
+        for med, batch, quantity in zip(products, batch_ids, (2, 1))
+    ]
+    payload = {"request_key": str(uuid4()), "items": lines}
+    missing = client.post("/api/invoices", headers=headers, json=payload)
+    assert missing.status_code == 400
+    assert client.get("/api/invoices").json["invoices"] == []
+    assert [b["quantity"] for b in client.get("/api/batches").json["batches"]] == [5, 5]
+
+    lines[1]["prescription"] = {
+        "patient_name": "Private Patient", "patient_address": "Private Address",
+        "collector_name": "Private Collector", "prescriber_name": "Private Prescriber",
+        "prescription_reference": "Private Reference", "manufacturer": "Example Manufacturer",
+        "prescription_date": date.today().isoformat(), "verified": True,
+    }
+    recorded = client.post("/api/invoices", headers=headers, json=payload)
+    assert recorded.status_code == 201, recorded.json
+    invoice = recorded.json["invoice"]
+    assert (invoice["subtotal_pkr"], invoice["discount_pkr"], invoice["total_pkr"]) == ("55.02", "5.50", "49.52")
+    assert [line["name"] for line in invoice["items"]] == ["First product", "Second product"]
+    assert invoice["items"][1]["register_number"] == client.get("/api/prescription-register").json["entries"][0]["register_number"]
+    assert "Private" not in recorded.text
+
+    retry = client.post("/api/invoices", headers=headers, json=payload)
+    assert retry.json == {"invoice": invoice, "replayed": True}
+    assert [b["quantity"] for b in client.get("/api/batches").json["batches"]] == [3, 4]
+    lines[0]["quantity"] = 3
+    assert client.post("/api/invoices", headers=headers, json=payload).status_code == 409
+    assert client.get(f"/api/invoices/{invoice['number']}").json["invoice"] == invoice
+    assert client.get("/api/invoices").json["invoices"][0]["number"] == invoice["number"]
+    assert {row["invoice_number"] for row in client.get("/api/reports?kind=sales").json["rows"]} == {invoice["number"]}
+    inventory_client = app.test_client()
+    inventory_headers = login(inventory_client, "inventory")
+    assert inventory_client.get("/api/invoices").status_code == 403
+    assert inventory_client.post("/api/invoices", headers=inventory_headers, json=payload).status_code == 403
+
+
+def test_checkout_rolls_back_if_a_later_line_has_insufficient_stock(client):
+    headers = login(client)
+    products = [
+        lookup_product(client, headers, name, unit_price="10")
+        for name in ("First product", "Second product")
+    ]
+    items = []
+    for med, quantity in zip(products, (1, 3)):
+        batch = receipt(client, headers, med, quantity=2).json["id"]
+        items.append({
+            "batch_id": batch, "quantity": quantity,
+            "expected_pricing": client.get(f"/api/fefo/{med}").json["pricing"],
+        })
+    response = client.post("/api/invoices", headers=headers, json={
+        "request_key": str(uuid4()), "items": items,
+    })
+    assert response.status_code == 409
+    assert client.get("/api/invoices").json["invoices"] == []
+    assert [row["quantity"] for row in client.get("/api/batches").json["batches"]] == [2, 2]
+    assert client.get("/api/reports?kind=sales").json["rows"] == []

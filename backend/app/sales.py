@@ -1,10 +1,14 @@
 from datetime import date, timezone
+from hashlib import sha256
+import json
+from uuid import uuid4
 from flask import Blueprint, abort, g, jsonify, request
 from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 from .extensions import db
-from .models import Batch, Medicine, Movement, PrescriptionSale, Sale, Settings
-from .pricing import pricing_terms, sale_amounts
+from .models import Batch, Invoice, Medicine, Movement, PrescriptionSale, Sale, Settings
+from .pricing import display_amount, pricing_terms, sale_amounts
 from .security import roles_required
 from .validation import body, day, integer, request_key, text
 
@@ -102,6 +106,23 @@ def record_sale():
             response["pricing"] = sale_amounts(prior)
         return jsonify(response)
 
+    sale, _, register = record_line(data, batch_id, quantity, key)
+    db.session.commit()
+    response = {"id": sale.id}
+    if register is not None:
+        response["register_number"] = register.id
+    if sale.unit_price_minor is not None:
+        response["pricing"] = sale_amounts(sale)
+    return jsonify(response), 201
+
+
+def current_discount():
+    return db.session.scalar(
+        db.select(Settings.discount_bps).where(Settings.id == 1).with_for_update(read=True)
+    )
+
+
+def record_line(data, batch_id, quantity, key, *, invoice=None, discount_rate=None):
     # Lock the catalog entry against a concurrent change to the register requirement.
     medicine = db.session.scalar(
         db.select(Medicine)
@@ -111,13 +132,13 @@ def record_sale():
     )
     if medicine is None:
         abort(409, "Batch unavailable. Refresh the batch list.")
-    rate = db.session.scalar(
-        db.select(Settings.discount_bps).where(Settings.id == 1).with_for_update(read=True)
-    )
+    rate = current_discount() if discount_rate is None else discount_rate
     price = medicine.unit_price_minor
     terms = pricing_terms(price, rate)
     if "expected_pricing" in data and data["expected_pricing"] != terms:
         abort(409, "The configured price or discount changed. Reload pricing before recording the sale.")
+    if price is None and invoice is not None:
+        abort(409, f"Ask the administrator to set a unit price for {medicine.name} before billing.")
     if price is None and rate:
         abort(409, "Ask the administrator to set a unit price before applying a discount.")
     details = None
@@ -139,7 +160,7 @@ def record_sale():
     if changed.rowcount != 1:
         abort(
             409,
-            "Insufficient stock, expired batch, or batch unavailable. Refresh the batch list.",
+            f"{medicine.name}: insufficient stock, expired batch, or batch unavailable. Refresh the batch list.",
         )
     gross = price * quantity if price is not None else None
     discount = (gross * rate + 5_000) // 10_000 if gross is not None else None
@@ -152,6 +173,7 @@ def record_sale():
         discount_bps=rate,
         discount_minor=discount,
         total_minor=gross - discount if gross is not None else None,
+        invoice_id=invoice.id if invoice is not None else None,
     )
     db.session.add(sale)
     db.session.add(
@@ -163,9 +185,9 @@ def record_sale():
             request_key=key,
         )
     )
-    response = {}
+    batch = db.session.get(Batch, batch_id)
+    register = None
     if details is not None:
-        batch = db.session.get(Batch, batch_id)
         purchased = sum(db.session.scalars(
             db.select(Movement.quantity)
             .where(Movement.batch_id == batch_id, Movement.kind == "received")
@@ -181,11 +203,128 @@ def record_sale():
             recorded_by=g.user.name,
         )
         db.session.flush()
-        entry = PrescriptionSale(sale_id=sale.id, details=details)
-        db.session.add(entry)
+        register = PrescriptionSale(sale_id=sale.id, details=details)
+        db.session.add(register)
         db.session.flush()
-        response["register_number"] = entry.id
+    return sale, batch, register
+
+
+def invoice_response(invoice):
+    return {
+        "number": invoice.id,
+        "sold_at": invoice.created_at.replace(tzinfo=timezone.utc).isoformat(),
+        **invoice.receipt,
+    }
+
+
+@sales.get("/invoices")
+@roles_required("pharmacist")
+def invoices():
+    try:
+        page = max(1, int(request.args.get("page", 1)))
+    except ValueError:
+        abort(400, "Invalid page.")
+    result = db.paginate(
+        db.select(Invoice).order_by(Invoice.id.desc()),
+        page=page,
+        per_page=20,
+        error_out=False,
+    )
+    return jsonify(
+        invoices=[
+            {
+                "number": invoice.id,
+                "sold_at": invoice.created_at.replace(tzinfo=timezone.utc).isoformat(),
+                "total_pkr": invoice.receipt["total_pkr"],
+            }
+            for invoice in result.items
+        ],
+        pages=result.pages,
+        page=result.page,
+    )
+
+
+@sales.get("/invoices/<int:invoice_id>")
+@roles_required("pharmacist")
+def get_invoice(invoice_id):
+    return jsonify(invoice=invoice_response(db.get_or_404(Invoice, invoice_id)))
+
+
+def replay_invoice(invoice, digest):
+    if invoice.user_id != g.user.id or invoice.request_digest != digest:
+        abort(409, "This request key is already used for another bill.")
+    return jsonify(invoice=invoice_response(invoice), replayed=True)
+
+
+@sales.post("/invoices")
+@roles_required("pharmacist")
+def checkout():
+    data = body()
+    if set(data) != {"request_key", "items"}:
+        abort(400, "Submit the checkout items and request key.")
+    key = request_key(data)
+    items = data["items"]
+    if not isinstance(items, list) or not 1 <= len(items) <= 100:
+        abort(400, "A bill must have between 1 and 100 batch lines.")
+
+    lines = {}
+    for item in items:
+        if not isinstance(item, dict) or set(item) - {
+            "batch_id", "quantity", "prescription", "expected_pricing"
+        }:
+            abort(400, "Use the configured price and discount for each item.")
+        batch_id = integer(item, "batch_id", 1)
+        integer(item, "quantity", 1)
+        if batch_id in lines:
+            abort(400, "Combine repeated scans of the same batch into one quantity.")
+        if not isinstance(item.get("expected_pricing"), dict):
+            abort(400, "Reload pricing before recording the bill.")
+        lines[batch_id] = item
+
+    digest = sha256(json.dumps(items, sort_keys=True).encode()).hexdigest()
+    prior = db.session.scalar(db.select(Invoice).where(Invoice.request_key == key))
+    if prior:
+        return replay_invoice(prior, digest)
+
+    invoice = Invoice(user_id=g.user.id, request_key=key, request_digest=digest, receipt={})
+    db.session.add(invoice)
+    try:
+        db.session.flush()
+    except IntegrityError:
+        db.session.rollback()
+        prior = db.session.scalar(db.select(Invoice).where(Invoice.request_key == key))
+        if prior:
+            return replay_invoice(prior, digest)
+        raise
+
+    rate = current_discount()
+    snapshots = {}
+    discounts = 0
+    total = 0
+    for batch_id, item in sorted(lines.items()):
+        sale, batch, register = record_line(
+            item, batch_id, item["quantity"], str(uuid4()), invoice=invoice, discount_rate=rate
+        )
+        product = batch.medicine
+        snapshots[batch_id] = {
+            "name": product.name,
+            "brand": product.brand,
+            "strength": product.strength,
+            "batch_number": batch.number,
+            "quantity": sale.quantity,
+            "register_number": register.id if register is not None else None,
+            **sale_amounts(sale),
+        }
+        discounts += sale.discount_minor
+        total += sale.total_minor
+
+    invoice.receipt = {
+        "recorded_by": g.user.name,
+        "items": [snapshots[batch_id] for batch_id in lines],
+        "subtotal_pkr": display_amount(total + discounts),
+        "discount_percent": display_amount(rate),
+        "discount_pkr": display_amount(discounts),
+        "total_pkr": display_amount(total),
+    }
     db.session.commit()
-    if price is not None:
-        response["pricing"] = sale_amounts(sale)
-    return jsonify(id=sale.id, **response), 201
+    return jsonify(invoice=invoice_response(invoice)), 201
