@@ -306,6 +306,22 @@ export default function App() {
               <p className="eyebrow">PHARMACY INVENTORY</p>
               <h1>{titles[page]}</h1>
             </div>
+            {page === "dashboard" && (canReceive || canSell) && (
+              <div className="button-row">
+                {canReceive && (
+                  <button className="button" onClick={() => setModal({ type: "receive" })}>
+                    <Plus size={17} />
+                    Receive stock
+                  </button>
+                )}
+                {canSell && (
+                  <button className="button outline" onClick={() => setModal({ type: "sale" })}>
+                    <ShoppingBag size={17} />
+                    Record sale
+                  </button>
+                )}
+              </div>
+            )}
             {page === "medicines" && canReceive && (
               <button
                 className="button"
@@ -353,12 +369,7 @@ export default function App() {
             </p>
           )}
           {page === "dashboard" && (
-            <Dashboard
-              data={data}
-              user={user}
-              onNavigate={navigate}
-              onAction={(type) => setModal({ type })}
-            />
+            <Dashboard data={data} onNavigate={navigate} />
           )}
           {page === "medicines" && (
             <MedicineLookup key={refresh} canFindAlternatives={user.role === "admin"} />

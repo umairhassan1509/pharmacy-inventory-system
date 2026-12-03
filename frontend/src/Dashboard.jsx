@@ -3,12 +3,9 @@ import {
   Layers,
   Clock3,
   TrendingDown,
-  Plus,
-  ShoppingBag,
-  CheckCircle2,
 } from "lucide-react";
 import { Badge, Empty } from "./components/UI";
-export default function Dashboard({ data, user, onNavigate, onAction }) {
+export default function Dashboard({ data, onNavigate }) {
   if (!data) return <p className="loading">Loading your stock overview…</p>;
   const stats = [
     ["Medicines", data.medicine_count, Package, "blue"],
@@ -16,52 +13,8 @@ export default function Dashboard({ data, user, onNavigate, onAction }) {
     ["Near-expiry batches", data.near_expiry_count, Clock3, "orange"],
     ["Low-stock medicines", data.low_stock_count, TrendingDown, "purple"],
   ];
-  const canReceive = ["admin", "inventory"].includes(user.role),
-    canSell = ["admin", "pharmacist"].includes(user.role);
   return (
     <>
-      <section className="overview-hero">
-        <div>
-          <span className="eyebrow">YOUR DAILY OVERVIEW</span>
-          <h2>
-            Good care starts
-            <br />
-            with good stock.
-          </h2>
-          <p>Keep the essentials ready and every expiry in sight.</p>
-          <div className="button-row">
-            {canReceive && (
-              <button className="button" onClick={() => onAction("receive")}>
-                <Plus size={17} />
-                Receive stock
-              </button>
-            )}
-            {canSell && (
-              <button
-                className="button outline"
-                onClick={() => onAction("sale")}
-              >
-                <ShoppingBag size={17} />
-                Record sale
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="hero-stock-card">
-          <span className="mini-icon">
-            <CheckCircle2 size={22} />
-          </span>
-          <span>Recorded today</span>
-          <strong>
-            {data.sold_today}
-            <small>units sold</small>
-          </strong>
-          <div className="stock-divider" />
-          <span className="stock-foot">
-            {data.expired_count} expired batches need review
-          </span>
-        </div>
-      </section>
       <section className="stats-grid">
         {stats.map(([name, value, Icon, color]) => (
           <article className="stat" key={name}>
