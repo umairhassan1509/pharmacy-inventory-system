@@ -4,6 +4,7 @@ from flask import g
 from sqlalchemy import func
 from .extensions import db
 from .models import Batch, Medicine, Sale, Settings
+from .pricing import display_amount
 
 
 def settings():
@@ -82,6 +83,7 @@ def medicine_rows(query="", *, include_lookup=False):
         if include_lookup:
             rows[-1].update(
                 brand=med.brand,
+                unit_price=display_amount(med.unit_price_minor),
                 barcode=med.barcode,
                 prescription_register=med.prescription_register,
                 generic_name=med.generic_name,

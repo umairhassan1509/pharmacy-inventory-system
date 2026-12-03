@@ -31,6 +31,7 @@ class Medicine(db.Model):
     category = db.Column(db.String(80), nullable=False)
     strength = db.Column(db.String(80), nullable=False)
     minimum_stock = db.Column(db.Integer, nullable=False, default=10)
+    unit_price_minor = db.Column(db.Integer)
     brand = db.Column(db.String(120))
     barcode = db.Column(db.String(64), index=True, unique=True)
     prescription_register = db.Column(
@@ -70,6 +71,10 @@ class Sale(db.Model):
         db.DateTime(timezone=True), nullable=False, default=now, index=True
     )
     request_key = db.Column(db.String(64), unique=True, nullable=False)
+    unit_price_minor = db.Column(db.Integer)
+    discount_bps = db.Column(db.Integer)
+    discount_minor = db.Column(db.BigInteger)
+    total_minor = db.Column(db.BigInteger)
     batch = db.relationship(Batch)
     __table_args__ = (db.CheckConstraint("quantity > 0"),)
 
@@ -101,3 +106,4 @@ class Settings(db.Model):
     id = db.Column(db.Integer, primary_key=True, default=1)
     near_expiry_days = db.Column(db.Integer, nullable=False, default=90)
     reorder_days = db.Column(db.Integer, nullable=False, default=30)
+    discount_bps = db.Column(db.Integer, nullable=False, default=0, server_default="0")

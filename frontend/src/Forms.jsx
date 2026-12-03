@@ -14,6 +14,10 @@ const prescriptionFields = [
   ["manufacturer", "Manufacturer", 120],
 ];
 
+function amount(value) {
+  return `${value / 100n}.${String(value % 100n).padStart(2, "0")}`;
+}
+
 export default function RecordForm({
   type,
   record,
@@ -32,6 +36,16 @@ export default function RecordForm({
   );
   const [batch, setBatch] = useState(String(record?.id || ""));
   const [suggestion, setSuggestion] = useState(null);
+  const [pricing, setPricing] = useState(null);
+  const [pricingRevision, setPricingRevision] = useState(0);
+  const [saleQuantity, setSaleQuantity] = useState("");
+  const priced = pricing?.unit_price_minor != null;
+  const subtotal = priced && /^[0-9]{1,9}$/.test(saleQuantity)
+    ? BigInt(pricing.unit_price_minor) * BigInt(saleQuantity)
+    : null;
+  const reduction = subtotal === null
+    ? null
+    : (subtotal * BigInt(pricing.discount_bps) + 5000n) / 10000n;
   const [barcode, setBarcode] = useState("");
   const registered = type === "sale" && medicines.find(
     (item) => item.id === Number(medicine),
@@ -39,6 +53,7 @@ export default function RecordForm({
   function selectProduct(id) {
     if (id === medicine) return;
     setSuggestion(null);
+    setPricing(null);
     setBatch("");
     setMedicine(id);
   }
@@ -62,7 +77,8 @@ export default function RecordForm({
       .then((result) => {
         if (!cancelled) {
           setSuggestion(result.batch);
-          setBatch(String(result.batch?.id || ""));
+          setPricing(result.pricing);
+          setBatch((previous) => previous || String(result.batch?.id || ""));
         }
       })
       .catch((e) => {
@@ -71,9 +87,10 @@ export default function RecordForm({
     return () => {
       cancelled = true;
     };
-  }, [type, medicine]);
+  }, [type, medicine, pricingRevision]);
   async function submit(e) {
     e.preventDefault();
+    if (type === "sale" && !pricing) return;
     setBusy(true);
     setError("");
     const values = Object.fromEntries(new FormData(e.currentTarget));
@@ -97,6 +114,7 @@ export default function RecordForm({
       values.prescription.verified = values.verified === "on";
       for (const name of [...fields, "verified"]) delete values[name];
     }
+    if (type === "sale") values.expected_pricing = pricing;
     if (type === "user") values.active = values.active === "true";
     const paths = {
       medicine: `/medicines${record ? `/${record.id}` : ""}`,
@@ -221,6 +239,17 @@ export default function RecordForm({
             defaultValue={record?.minimum_stock ?? 10}
           />
           {canEditLookup && (
+            <Field
+              label="Unit sale price (PKR)"
+              name="unit_price"
+              type="number"
+              min="0"
+              max="9999999.99"
+              step="0.01"
+              defaultValue={record?.unit_price ?? ""}
+            />
+          )}
+          {canEditLookup && (
             <fieldset className="lookup-fields">
               <legend>Prescription and medicine details</legend>
               <label className="check-label">
@@ -329,8 +358,39 @@ export default function RecordForm({
             type="number"
             min="1"
             max={batches.find((b) => b.id === Number(batch))?.quantity || 1}
+            value={saleQuantity}
+            onChange={(event) => setSaleQuantity(event.target.value)}
             required
           />
+          <section className="lookup-fields" aria-label="Configured sale pricing">
+            {pricing && (
+              <>
+                <p>Fixed discount: <strong>{amount(BigInt(pricing.discount_bps))}%</strong></p>
+                {priced ? (
+                  <>
+                    <p>Unit price: PKR {amount(BigInt(pricing.unit_price_minor))}</p>
+                    {subtotal !== null && (
+                      <p>Discount: PKR {amount(reduction)} · <strong>Total: PKR {amount(subtotal - reduction)}</strong></p>
+                    )}
+                  </>
+                ) : (
+                  <p>{pricing.discount_bps > 0 ? "An administrator must set a unit price before this sale." : "No unit price is configured for this product."}</p>
+                )}
+              </>
+            )}
+            <button
+              className="text-button"
+              type="button"
+              disabled={busy || !medicine}
+              onClick={() => {
+                setPricing(null);
+                setError("");
+                setPricingRevision((revision) => revision + 1);
+              }}
+            >
+              Reload pricing
+            </button>
+          </section>
           {registered && (
             <fieldset className="lookup-fields" key={medicine}>
               <legend>Prescription register</legend>
@@ -452,6 +512,19 @@ export default function RecordForm({
             required
             defaultValue={record.reorder_days}
           />
+          <Field
+            label="Fixed sale discount (%)"
+            name="discount_percent"
+            type="number"
+            min="0"
+            max="100"
+            step="0.01"
+            required
+            defaultValue={record.discount_percent ?? "0.00"}
+          />
+          <p className="form-help">
+            The configured percentage applies to future sales.
+          </p>
           <p className="form-help">
             Reorder target is the greater of twice the minimum stock and
             projected demand, using the last 30 days of sales. Usable stock is
@@ -469,7 +542,7 @@ export default function RecordForm({
         >
           Cancel
         </button>
-        <button className="button" disabled={busy}>
+        <button className="button" disabled={busy || (type === "sale" && (!pricing || (!priced && pricing.discount_bps > 0)))}>
           {busy ? "Saving…" : "Save record"}
         </button>
       </div>

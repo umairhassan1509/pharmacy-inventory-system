@@ -156,10 +156,18 @@ export default function App() {
       setError(e.message);
     }
   }
-  function saved() {
+  function saleNotice(result) {
+    const receipt = result.register_number
+      ? `Sale recorded. Prescription register entry #${result.register_number}.`
+      : "Sale recorded and stock updated.";
+    return result.pricing
+      ? `${receipt} Total PKR ${result.pricing.total_pkr} after ${result.pricing.discount_percent}% discount.`
+      : receipt;
+  }
+  function saved(result) {
     setModal(null);
     setRefresh((r) => r + 1);
-    setNotice("Record saved successfully.");
+    setNotice(modal.type === "sale" ? saleNotice(result) : "Record saved successfully.");
   }
   if (initial)
     return <div className="startup">Opening Pharmacy Inventory…</div>;
@@ -473,9 +481,7 @@ export default function App() {
                   batches={batches}
                   onSaved={(result) => {
                     setRefresh((r) => r + 1);
-                    setNotice(result.register_number
-                      ? `Sale recorded. Prescription register entry #${result.register_number}.`
-                      : "Sale recorded and stock updated.");
+                    setNotice(saleNotice(result));
                   }}
                   onClose={() => navigate("dashboard")}
                 />
@@ -609,7 +615,7 @@ export default function App() {
                   render={(r) => (
                     <tr key={r.id}>
                       {Object.entries(r).map(([k, v]) => (
-                        <td key={k}>{String(v)}</td>
+                        <td key={k}>{v == null ? "—" : String(v)}</td>
                       ))}
                     </tr>
                   )}

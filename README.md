@@ -9,7 +9,7 @@ A React, Flask, MySQL and Docker application based on the semester project propo
 - Medicine creation, editing, searching and minimum-stock levels.
 - Stock lookup by disease and administrator lookup of out-of-stock brands by verified generic and formulation details.
 - Batch-wise stock receiving with matching batch identity and dates.
-- Sales with FEFO recommendations, expiry checks and atomic stock deductions.
+- Sales with FEFO recommendations, expiry checks, atomic stock deductions and an administrator-set discount.
 - Near-expiry/expired alerts, usable-stock warnings and reorder suggestions.
 - Authorized stock adjustments with reasons and staff-attributed movement history.
 - Stock, expiry and date-filtered sales reports with CSV export.
@@ -108,7 +108,7 @@ Authorization is enforced by the API. Account access changes invalidate existing
 - Usable stock includes positive quantities in unexpired batches. Expired units are excluded from low-stock and reorder calculations.
 - FEFO chooses eligible stock by earliest expiry, then batch ID. Staff may select another eligible batch.
 - Reorder target = max(2 × minimum stock, ceil(last 30 days' sales ÷ 30 × planning days)). Suggested quantity = max(0, target − usable stock). Default planning window is 30 days. This initial estimate uses a fixed 30-day denominator, including for newly created records.
-- Each sale records one batch and quantity. Pricing, invoices, supplier management and purchase orders remain future extensions described in the proposal.
+- Each sale records one batch and quantity. The administrator sets unit prices in PKR for products and a single fixed sale discount in **Workspace settings**. Staff see the price and discount during the sale. The server calculates and saves the amounts, and later settings changes affect future sales only. Sales without a configured unit price remain quantity-only while the discount is zero. Invoices, supplier management and purchase orders remain future extensions.
 - A stock mutation has a unique request key. The UI retains it across retries so a lost response can be retried safely. Reusing a key with changed data returns a conflict. Reopening a form starts a new operation.
 - Sales and their movement records commit together. A conditional database update prevents stock going negative under concurrent sales. Receipts and adjustments are also transactional.
 - Requirements are provisional. The modules and migrations provide the change points for subsequent iterations.

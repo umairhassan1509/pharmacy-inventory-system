@@ -2,6 +2,7 @@ import re
 from flask import Blueprint, abort, g, jsonify
 from .extensions import db, password_hasher
 from .models import Settings, User
+from .pricing import display_amount, hundredths
 from .security import ROLES, roles_required
 from .validation import body, integer, text
 
@@ -82,7 +83,11 @@ def settings():
         data = body()
         value.near_expiry_days = integer(data, "near_expiry_days", 1, 365)
         value.reorder_days = integer(data, "reorder_days", 1, 365)
+        if "discount_percent" in data:
+            value.discount_bps = hundredths(data["discount_percent"], "Discount", 10_000)
         db.session.commit()
     return jsonify(
-        near_expiry_days=value.near_expiry_days, reorder_days=value.reorder_days
+        near_expiry_days=value.near_expiry_days,
+        reorder_days=value.reorder_days,
+        discount_percent=display_amount(value.discount_bps),
     )

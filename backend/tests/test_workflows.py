@@ -378,3 +378,64 @@ def test_prescription_register_requires_details_and_preserves_private_sale_snaps
         "name": "Test restricted product", "category": "Test", "strength": "10 mg",
         "minimum_stock": 0, "prescription_register": False,
     }).status_code == 403
+
+
+def test_admin_sets_discount_and_staff_sales_use_the_saved_value(app, client):
+    admin_headers = login(client)
+    settings = {"near_expiry_days": 7, "reorder_days": 30, "discount_percent": "12.50"}
+    assert client.get("/api/settings").json["discount_percent"] == "0.00"
+    assert client.put("/api/settings", headers=admin_headers, json=settings).status_code == 200
+    assert client.put(
+        "/api/settings", headers=admin_headers, json={**settings, "discount_percent": "100.01"}
+    ).status_code == 400
+    assert client.get("/api/settings").json["discount_percent"] == "12.50"
+
+    product = {
+        "name": "Test product", "category": "Example", "strength": "1 unit",
+        "minimum_stock": 0, "unit_price": "10.01",
+    }
+    med = client.post("/api/medicines", headers=admin_headers, json=product).json["id"]
+    batch = receipt(client, admin_headers, med).json["id"]
+    staff = app.test_client()
+    staff_headers = login(staff, "pharmacist")
+    assert staff.put("/api/settings", headers=staff_headers, json={
+        **settings, "discount_percent": "50"
+    }).status_code == 403
+    inventory = app.test_client()
+    inventory_headers = login(inventory, "inventory")
+    assert inventory.put(
+        f"/api/medicines/{med}", headers=inventory_headers, json={**product, "unit_price": "1"}
+    ).status_code == 403
+
+    quote = staff.get(f"/api/fefo/{med}").json["pricing"]
+    assert quote == {"unit_price_minor": 1001, "discount_bps": 1250}
+    payload = {"batch_id": batch, "quantity": 2, "request_key": str(uuid4())}
+    assert staff.post("/api/sales", headers=staff_headers, json={
+        **payload, "discount_percent": "90",
+    }).status_code == 400
+    assert staff.post("/api/sales", headers=staff_headers, json={
+        **payload, "expected_pricing": {**quote, "discount_bps": 9000},
+    }).status_code == 409
+
+    sale = staff.post("/api/sales", headers=staff_headers, json={**payload, "expected_pricing": quote})
+    assert sale.status_code == 201
+    assert sale.json["pricing"] == {
+        "unit_price_pkr": "10.01", "discount_percent": "12.50",
+        "discount_pkr": "2.50", "total_pkr": "17.52",
+    }
+    assert client.put(
+        "/api/settings", headers=admin_headers, json={**settings, "discount_percent": "20"}
+    ).status_code == 200
+    assert staff.post("/api/sales", headers=staff_headers, json={
+        **payload, "request_key": str(uuid4()), "expected_pricing": quote,
+    }).status_code == 409
+    retry = staff.post("/api/sales", headers=staff_headers, json={**payload, "expected_pricing": quote})
+    assert retry.json["replayed"] and retry.json["pricing"] == sale.json["pricing"]
+    assert client.get("/api/reports?kind=sales").json["rows"][0]["total_pkr"] == "17.52"
+    assert client.get(f"/api/batches?medicine_id={med}").json["batches"][0]["quantity"] == 18
+
+    unpriced = medicine(client, admin_headers)
+    unpriced_batch = receipt(client, admin_headers, unpriced).json["id"]
+    assert staff.post("/api/sales", headers=staff_headers, json={
+        "batch_id": unpriced_batch, "quantity": 1, "request_key": str(uuid4()),
+    }).status_code == 409
