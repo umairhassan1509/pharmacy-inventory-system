@@ -2,9 +2,23 @@ import { useEffect, useState } from "react";
 import { api, operationKey } from "./api";
 import { ErrorMessage, Field } from "./components/UI";
 
+const prescriptionFields = [
+  ["patient_name", "Patient name", 120],
+  ["patient_address", "Patient address", 250],
+  ["collector_name", "Person collecting the medicine", 120],
+  ["collector_address", "Collector address (if different)", 250, true],
+  ["collector_phone", "Collector phone (optional)", 40, true],
+  ["prescriber_name", "Prescriber name", 120],
+  ["prescriber_registration", "Prescriber registration number (optional)", 80, true],
+  ["prescription_reference", "Prescription or filing reference", 120],
+  ["manufacturer", "Manufacturer", 120],
+];
+
 export default function RecordForm({
   type,
   record,
+  brand,
+  category,
   medicines,
   batches,
   canEditLookup = false,
@@ -18,6 +32,27 @@ export default function RecordForm({
   );
   const [batch, setBatch] = useState(String(record?.id || ""));
   const [suggestion, setSuggestion] = useState(null);
+  const [barcode, setBarcode] = useState("");
+  const registered = type === "sale" && medicines.find(
+    (item) => item.id === Number(medicine),
+  )?.prescription_register;
+  function selectProduct(id) {
+    if (id === medicine) return;
+    setSuggestion(null);
+    setBatch("");
+    setMedicine(id);
+  }
+  function findBarcode() {
+    const scanned = barcode.trim().toUpperCase();
+    const product = scanned && medicines.find((item) => item.barcode === scanned);
+    if (!product) {
+      setError("Barcode is not registered. Add it to the product in Medicines first.");
+      return;
+    }
+    setError("");
+    selectProduct(String(product.id));
+    setBarcode("");
+  }
   const [key] = useState(operationKey);
   const [role, setRole] = useState(record?.role || "inventory");
   useEffect(() => {
@@ -54,6 +89,14 @@ export default function RecordForm({
     if ("conditions" in values) {
       values.conditions = values.conditions.split(/\r?\n/).map((name) => name.trim()).filter(Boolean);
     }
+    if (type === "medicine" && canEditLookup)
+      values.prescription_register = values.prescription_register === "on";
+    if (registered) {
+      const fields = [...prescriptionFields.map(([name]) => name), "prescription_date"];
+      values.prescription = Object.fromEntries(fields.map((name) => [name, values[name]]));
+      values.prescription.verified = values.verified === "on";
+      for (const name of [...fields, "verified"]) delete values[name];
+    }
     if (type === "user") values.active = values.active === "true";
     const paths = {
       medicine: `/medicines${record ? `/${record.id}` : ""}`,
@@ -65,14 +108,14 @@ export default function RecordForm({
     };
     if (["receive", "sale", "adjust"].includes(type)) values.request_key = key;
     try {
-      await api(paths[type], {
+      const result = await api(paths[type], {
         method:
           (record && ["medicine", "user"].includes(type)) || type === "settings"
             ? "PUT"
             : "POST",
         body: values,
       });
-      onSaved();
+      onSaved(result);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -80,47 +123,89 @@ export default function RecordForm({
     }
   }
   const selectMedicine = (
-    <Field label="Medicine">
-      <select
-        name="medicine_id"
-        value={medicine}
-        onChange={(e) => setMedicine(e.target.value)}
-        required
-      >
-        <option value="" disabled>
-          Select medicine
-        </option>
-        {medicines.map((m) => (
-          <option value={m.id} key={m.id}>
-            {m.name} · {m.strength}
-          </option>
-        ))}
-      </select>
-    </Field>
+    <>
+      <div className="button-row barcode-row">
+        <Field
+          label="Scan or enter product barcode"
+          type="text"
+          maxLength={64}
+          value={barcode}
+          onChange={(event) => setBarcode(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              findBarcode();
+            }
+          }}
+        />
+        <button className="button outline" type="button" onClick={findBarcode}>
+          Select barcode
+        </button>
+      </div>
+      <Field label="Product / medicine">
+        <select
+          name="medicine_id"
+          value={medicine}
+          onChange={(event) => selectProduct(event.target.value)}
+          required
+        >
+          <option value="" disabled>Select product</option>
+          {medicines.map((item) => (
+            <option value={item.id} key={item.id}>
+              {[item.brand, item.name, item.strength].filter(Boolean).join(" · ")}
+            </option>
+          ))}
+        </select>
+      </Field>
+    </>
   );
   return (
     <form className="record-form" onSubmit={submit}>
       {type === "medicine" && (
         <>
           <Field
-            label="Medicine name"
+            label="Medicine name / product variant"
             name="name"
             required
             maxLength={120}
             defaultValue={record?.name}
           />
           <div className="form-grid">
+            <Field label="Brand / product family">
+              <input
+                name="brand"
+                list="catalog-brands"
+                maxLength={120}
+                defaultValue={record?.brand ?? brand ?? ""}
+              />
+              <datalist id="catalog-brands">
+                {[...new Set(medicines.map((item) => item.brand).filter(Boolean))].sort().map(
+                  (name) => <option key={name} value={name} />,
+                )}
+              </datalist>
+            </Field>
+            <Field
+              label="Variant barcode"
+              name="barcode"
+              maxLength={64}
+              defaultValue={record?.barcode ?? ""}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.preventDefault();
+              }}
+            />
+          </div>
+          <div className="form-grid">
             <Field
               label="Category"
               name="category"
               required
               maxLength={80}
-              defaultValue={record?.category}
+              defaultValue={record?.category ?? category}
             />
             <Field
-              label="Strength"
+              label="Strength or pack size"
               name="strength"
-              placeholder="e.g. 500 mg"
+              placeholder="e.g. 500 mg or 200 mL"
               required
               maxLength={80}
               defaultValue={record?.strength}
@@ -137,7 +222,15 @@ export default function RecordForm({
           />
           {canEditLookup && (
             <fieldset className="lookup-fields">
-              <legend>Medicine lookup details</legend>
+              <legend>Prescription and medicine details</legend>
+              <label className="check-label">
+                <input
+                  type="checkbox"
+                  name="prescription_register"
+                  defaultChecked={record?.prescription_register}
+                />
+                Require a prescription register entry for each sale
+              </label>
               <p className="form-help">
                 Have a pharmacist verify these details against the product label and approved indications.
                 Record all active ingredients, including the salt and component strengths where applicable.
@@ -238,6 +331,28 @@ export default function RecordForm({
             max={batches.find((b) => b.id === Number(batch))?.quantity || 1}
             required
           />
+          {registered && (
+            <fieldset className="lookup-fields" key={medicine}>
+              <legend>Prescription register</legend>
+              <div className="form-grid">
+                {prescriptionFields.map(([name, label, maxLength, optional]) => (
+                  <Field
+                    key={name}
+                    name={name}
+                    label={label}
+                    maxLength={maxLength}
+                    autoComplete="off"
+                    required={!optional}
+                  />
+                ))}
+                <Field name="prescription_date" label="Prescription date" type="date" required />
+              </div>
+              <label className="check-label">
+                <input type="checkbox" name="verified" required />
+                I have checked the signed prescription and recorded its reference.
+              </label>
+            </fieldset>
+          )}
         </>
       )}
       {type === "adjust" && (

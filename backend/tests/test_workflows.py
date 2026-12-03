@@ -322,3 +322,59 @@ def test_condition_lookup_filters_stock_and_inventory_staff_cannot_override_link
     assert staff.put(f"/api/medicines/{linked}", headers=staff_headers, json=values).status_code == 200
     assert staff.put(f"/api/medicines/{linked}", headers=staff_headers, json={**values, "strength": "20 mg"}).status_code == 403
     assert staff.put(f"/api/medicines/{linked}", headers=staff_headers, json={**values, "conditions": []}).status_code == 403
+
+
+def test_brand_variants_keep_unique_barcodes_and_independent_stock(client):
+    headers = login(client)
+    first = lookup_product(client, headers, "Simple", brand=" Example   Family ", barcode="001234")
+    second = lookup_product(client, headers, "Extra", brand="Example Family", barcode="001235")
+    receipt(client, headers, first, quantity=4)
+    receipt(client, headers, second, quantity=9)
+    products = {item["id"]: item for item in client.get("/api/medicines").json["medicines"]}
+    assert [(products[key]["brand"], products[key]["barcode"], products[key]["usable_stock"]) for key in (first, second)] == [
+        ("Example Family", "001234", 4), ("Example Family", "001235", 9)
+    ]
+    duplicate = client.post("/api/medicines", headers=headers, json={
+        "name": "Other", "category": "Test", "strength": "10 mg", "minimum_stock": 0,
+        "barcode": "001234",
+    })
+    assert duplicate.status_code == 409
+
+
+def test_prescription_register_requires_details_and_preserves_private_sale_snapshot(app, client):
+    headers = login(client)
+    med = lookup_product(client, headers, "Test restricted product", prescription_register=True)
+    batch = receipt(client, headers, med, quantity=8).json["id"]
+    sale = {"batch_id": batch, "quantity": 2, "request_key": str(uuid4())}
+    assert client.post("/api/sales", headers=headers, json=sale).status_code == 400
+    assert client.get(f"/api/batches?medicine_id={med}").json["batches"][0]["quantity"] == 8
+    details = {
+        "patient_name": "Example Patient",
+        "patient_address": "Example Address",
+        "collector_name": "Example Collector",
+        "prescriber_name": "Example Prescriber",
+        "prescription_reference": "Example reference",
+        "prescription_date": date.today().isoformat(),
+        "manufacturer": "Example Manufacturer",
+        "verified": True,
+    }
+    recorded = client.post("/api/sales", headers=headers, json={**sale, "prescription": details})
+    assert recorded.status_code == 201
+    number = recorded.json["register_number"]
+    repeated = client.post("/api/sales", headers=headers, json={**sale, "prescription": details})
+    assert repeated.json == {"id": recorded.json["id"], "register_number": number, "replayed": True}
+    assert client.post("/api/sales", headers=headers, json={
+        **sale, "prescription": {**details, "collector_name": "Changed Collector"}
+    }).status_code == 409
+    entry, = client.get("/api/prescription-register").json["entries"]
+    assert (entry["register_number"], entry["batch_quantity_received"], entry["batch_balance"], entry["quantity"]) == (number, 8, 6, 2)
+    assert entry["collector_name"] == "Example Collector"
+    assert "Example Patient" not in client.get("/api/reports?kind=sales").text
+    assert "Example Patient" not in client.get("/api/movements").text
+    staff = app.test_client()
+    staff_headers = login(staff, "inventory")
+    assert staff.get("/api/prescription-register").status_code == 403
+    assert staff.put(f"/api/medicines/{med}", headers=staff_headers, json={
+        "name": "Test restricted product", "category": "Test", "strength": "10 mg",
+        "minimum_stock": 0, "prescription_register": False,
+    }).status_code == 403

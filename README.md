@@ -16,6 +16,12 @@ A React, Flask, MySQL and Docker application based on the semester project propo
 - Configurable expiry and reorder windows.
 - Responsive workspace with a dedicated staff sign-in homepage.
 
+## Brands, barcodes and prescription sales
+
+Use **Brand / product family** on the Medicines screen to group variants of any medicine or retail product. Open the brand and select **Add variant** to reuse its brand and category. Each variant has its own barcode, stock, and batches. A keyboard-mode barcode scanner or manual entry can select the variant when receiving or selling stock. Barcodes remain text, including leading zeros.
+
+An administrator can enable **Require a prescription register entry for each sale** for the relevant product. An administrator or pharmacist records the patient, collector, prescriber, manufacturer and signed prescription reference when dispensing. The sale and its numbered register entry are saved together with the batch, expiry, quantities and staff account. The separate **Prescription register** is available to those same two roles. Use the entry number to cross-reference the retained prescription. Configure classification and retention according to the pharmacy license requirements.
+
 ## Medicine stock lookup
 
 On the Medicines screen, an administrator can use the medicine form to record pharmacist-verified generic names, strengths, dosage forms, administration routes, release types, and linked disease names. Add each disease on its own line. The lookup includes records from the local catalog, including brands entered without receiving stock.
