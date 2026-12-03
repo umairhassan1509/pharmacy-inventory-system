@@ -3,7 +3,8 @@ from flask import Blueprint, abort, g, jsonify, request
 from sqlalchemy import update
 from sqlalchemy.orm import joinedload
 from .extensions import db
-from .models import Batch, Medicine, Movement, PrescriptionSale, Sale
+from .models import Batch, Medicine, Movement, PrescriptionSale, Sale, Settings
+from .pricing import pricing_terms, sale_amounts
 from .security import roles_required
 from .validation import body, day, integer, request_key, text
 
@@ -74,6 +75,8 @@ def record_sale():
     data = body()
     batch_id, quantity = integer(data, "batch_id", 1), integer(data, "quantity", 1)
     key = request_key(data)
+    if set(data) - {"batch_id", "quantity", "request_key", "prescription", "expected_pricing"}:
+        abort(400, "Sales use the administrator's configured price and discount.")
     prior = db.session.scalar(db.select(Sale).where(Sale.request_key == key))
     if prior:
         if (prior.batch_id, prior.quantity, prior.user_id) != (
@@ -95,6 +98,8 @@ def record_sale():
         response = {"id": prior.id, "replayed": True}
         if entry:
             response["register_number"] = entry.id
+        if prior.unit_price_minor is not None:
+            response["pricing"] = sale_amounts(prior)
         return jsonify(response)
 
     # Lock the catalog entry against a concurrent change to the register requirement.
@@ -104,8 +109,19 @@ def record_sale():
         .where(Batch.id == batch_id)
         .with_for_update()
     )
+    if medicine is None:
+        abort(409, "Batch unavailable. Refresh the batch list.")
+    rate = db.session.scalar(
+        db.select(Settings.discount_bps).where(Settings.id == 1).with_for_update(read=True)
+    )
+    price = medicine.unit_price_minor
+    terms = pricing_terms(price, rate)
+    if "expected_pricing" in data and data["expected_pricing"] != terms:
+        abort(409, "The configured price or discount changed. Reload pricing before recording the sale.")
+    if price is None and rate:
+        abort(409, "Ask the administrator to set a unit price before applying a discount.")
     details = None
-    if medicine and medicine.prescription_register:
+    if medicine.prescription_register:
         details = prescription_details(data.get("prescription"))
     elif data.get("prescription") is not None:
         abort(409, "This product is not marked for the prescription register. Refresh and check your selection.")
@@ -125,8 +141,17 @@ def record_sale():
             409,
             "Insufficient stock, expired batch, or batch unavailable. Refresh the batch list.",
         )
+    gross = price * quantity if price is not None else None
+    discount = (gross * rate + 5_000) // 10_000 if gross is not None else None
     sale = Sale(
-        batch_id=batch_id, user_id=g.user.id, quantity=quantity, request_key=key
+        batch_id=batch_id,
+        user_id=g.user.id,
+        quantity=quantity,
+        request_key=key,
+        unit_price_minor=price,
+        discount_bps=rate,
+        discount_minor=discount,
+        total_minor=gross - discount if gross is not None else None,
     )
     db.session.add(sale)
     db.session.add(
@@ -161,4 +186,6 @@ def record_sale():
         db.session.flush()
         response["register_number"] = entry.id
     db.session.commit()
+    if price is not None:
+        response["pricing"] = sale_amounts(sale)
     return jsonify(id=sale.id, **response), 201

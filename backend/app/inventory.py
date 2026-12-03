@@ -5,8 +5,9 @@ from sqlalchemy import update
 from sqlalchemy.orm import joinedload
 from .extensions import db
 from .models import Batch, Medicine, Movement
+from .pricing import hundredths, pricing_terms
 from .security import roles_required
-from .services import batch_dict, medicine_rows, medicine_stock
+from .services import batch_dict, medicine_rows, medicine_stock, settings
 from .validation import body, day, integer, request_key, text
 
 inventory = Blueprint("inventory", __name__, url_prefix="/api")
@@ -145,6 +146,14 @@ def save_medicine(medicine_id=None):
         lookup_key(name), lookup_key(strength)
     ) != (lookup_key(med.name), lookup_key(med.strength))
     update_lookup_fields(med, data, identity_changed)
+    if "unit_price" in data:
+        if g.user.role != "admin":
+            abort(403, "Only the administrator can set product prices.")
+        price = data["unit_price"]
+        med.unit_price_minor = (
+            None if price in (None, "") else hundredths(price, "Unit price", 999_999_999)
+        )
+
     if "prescription_register" in data:
         if g.user.role != "admin":
             abort(403, "Only the administrator can change prescription register settings.")
@@ -211,7 +220,7 @@ def batches():
 @inventory.get("/fefo/<int:medicine_id>")
 @roles_required()
 def fefo(medicine_id):
-    db.get_or_404(Medicine, medicine_id)
+    medicine = db.get_or_404(Medicine, medicine_id)
     batch = db.session.scalar(
         db.select(Batch)
         .where(
@@ -222,7 +231,10 @@ def fefo(medicine_id):
         .order_by(Batch.expiry_date, Batch.id)
         .limit(1)
     )
-    return jsonify(batch=batch_dict(batch) if batch else None)
+    return jsonify(
+        batch=batch_dict(batch) if batch else None,
+        pricing=pricing_terms(medicine.unit_price_minor, settings().discount_bps),
+    )
 
 
 @inventory.post("/receipts")

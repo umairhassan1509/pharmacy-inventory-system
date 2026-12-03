@@ -5,6 +5,7 @@ from flask import Blueprint, Response, abort, jsonify, request
 from sqlalchemy.orm import joinedload
 from .extensions import db
 from .models import Batch, Movement, Sale
+from .pricing import sale_amounts
 from .security import roles_required
 from .services import batch_dict, medicine_rows
 
@@ -123,6 +124,7 @@ def report():
                 quantity=s.quantity,
                 user_id=s.user_id,
                 created_at=s.created_at.isoformat(),
+                **sale_amounts(s),
             )
             for s in db.session.scalars(stmt)
         ]
