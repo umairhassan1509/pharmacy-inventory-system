@@ -4,7 +4,7 @@ import {
   Clock3,
   TrendingDown,
 } from "lucide-react";
-import { Badge, Empty } from "./components/UI";
+import { Badge } from "./components/UI";
 export default function Dashboard({ data, onNavigate }) {
   if (!data) return <p className="loading">Loading your stock overview…</p>;
   const stats = [
@@ -29,10 +29,7 @@ export default function Dashboard({ data, onNavigate }) {
       <div className="dashboard-grid">
         <section className="panel">
           <header className="panel-header">
-            <div>
-              <h3>Expiry watch</h3>
-              <p>Prioritize the batches that need attention.</p>
-            </div>
+            <h3>Expiry watch</h3>
             <button
               className="text-button"
               onClick={() => onNavigate("batches")}
@@ -41,59 +38,60 @@ export default function Dashboard({ data, onNavigate }) {
             </button>
           </header>
           {data.alerts.length ? (
-            data.alerts.map((b) => (
-              <div className="alert-row" key={b.id}>
-                <span
-                  className={`medicine-dot ${b.status === "expired" ? "red" : "amber"}`}
-                >
-                  <PillIcon />
-                </span>
-                <div className="grow">
-                  <strong>
-                    {b.medicine} <small>{b.strength}</small>
-                  </strong>
-                  <p>
-                    Batch {b.number} · {b.quantity} units · {b.expiry_date}
-                  </p>
+            <div className="dashboard-list" tabIndex={0} role="region" aria-label="Expiry alerts">
+              {data.alerts.map((b) => (
+                <div className="alert-row" key={b.id}>
+                  <span
+                    className={`medicine-dot ${b.status === "expired" ? "red" : "amber"}`}
+                  >
+                    <PillIcon />
+                  </span>
+                  <div className="grow">
+                    <strong>
+                      {b.medicine} <small>{b.strength}</small>
+                    </strong>
+                    <p>
+                      Batch {b.number} · {b.quantity} units · {b.expiry_date}
+                    </p>
+                  </div>
+                  <Badge status={b.status} />
                 </div>
-                <Badge status={b.status} />
-              </div>
-            ))
+              ))}
+            </div>
           ) : (
-            <Empty text="All stocked batches are outside the expiry alert window." />
+            <p className="dashboard-empty">No batches need expiry review.</p>
           )}
         </section>
         <section className="panel">
           <header className="panel-header">
-            <div>
-              <h3>Keep shelves ready</h3>
-              <p>Usable stock at or below the minimum.</p>
-            </div>
+            <h3>Low stock</h3>
+            <button
+              className="text-button"
+              onClick={() => onNavigate("medicines")}
+            >
+              Review inventory
+            </button>
           </header>
           {data.low_stock.length ? (
-            data.low_stock.map((m) => (
-              <div className="reorder-row" key={m.id}>
-                <div>
-                  <strong>{m.name}</strong>
-                  <p>
-                    {m.usable_stock} available · Minimum {m.minimum_stock}
-                  </p>
+            <div className="dashboard-list" tabIndex={0} role="region" aria-label="Low-stock products">
+              {data.low_stock.map((m) => (
+                <div className="reorder-row" key={m.id}>
+                  <div>
+                    <strong>{m.name}</strong>
+                    <p>
+                      {m.usable_stock} available · Minimum {m.minimum_stock}
+                    </p>
+                  </div>
+                  <span className="reorder-number">
+                    +{m.reorder_quantity}
+                    <small>suggested</small>
+                  </span>
                 </div>
-                <span className="reorder-number">
-                  +{m.reorder_quantity}
-                  <small>suggested</small>
-                </span>
-              </div>
-            ))
+              ))}
+            </div>
           ) : (
-            <Empty text="Stock levels are above the configured minimums." />
+            <p className="dashboard-empty">No products are below their stock minimum.</p>
           )}
-          <button
-            className="text-button panel-link"
-            onClick={() => onNavigate("medicines")}
-          >
-            Review inventory
-          </button>
         </section>
       </div>
     </>

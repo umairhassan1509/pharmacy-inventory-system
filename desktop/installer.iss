@@ -11,6 +11,7 @@ PrivilegesRequired=admin
 DisableProgramGroupPage=yes
 OutputDir=release
 OutputBaseFilename=PharmacyInventorySetup
+SetupIconFile=pharmacy.ico
 Compression=lzma2
 SolidCompression=yes
 CloseApplications=yes
