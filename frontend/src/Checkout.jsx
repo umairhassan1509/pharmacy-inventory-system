@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, operationKey } from "./api";
+import { productByBarcode } from "./barcodes";
 import { ErrorMessage, Field } from "./components/UI";
 import PrescriptionFields, { readPrescription } from "./PrescriptionFields";
 import SalesReceipt from "./SalesReceipt";
@@ -78,9 +79,8 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
   }
 
   function scan() {
-    const code = barcode.trim().toUpperCase();
-    if (!code || busy || pending) return;
-    const product = medicines.find((item) => item.barcode === code);
+    if (!barcode.trim() || busy || pending) return;
+    const product = productByBarcode(medicines, barcode);
     setBarcode("");
     if (product) addProduct(product);
     else setError("Barcode is not registered. Add it to the product in Medicines first.");

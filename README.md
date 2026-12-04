@@ -170,11 +170,12 @@ Open **Pharmacy Inventory Demo** from the Windows Start menu. Create a demo admi
 
 | Exact pack | Test barcode | Pack reference |
 | --- | --- | --- |
-| Panadol Advance 500 mg, 16 tablets (UK) | `5000347029462` | [OpenPrescribing / NHS dm+d](https://openprescribing.net/dmd/ampp/14972611000001101/) |
-| Panadol Extra Soluble, 24 tablets (UK) | `5000347063282` | [OpenPrescribing / NHS dm+d](https://openprescribing.net/dmd/ampp/4928611000001104/) |
-| Ponstan 500 mg, 12 film-coated tablets (Switzerland) | `7680392710287` | [Refdata](https://sai.refdata.ch/?atc=M01AG01&isfv=true) |
+| Panadol 500 mg, 200 tablets | `08964001549222` | [DRAP Registered Drugs Index](https://eapp.dra.gov.pk/WebProductIndex.php), registration 101138 |
+| Panadol Extra 500 mg / 65 mg, 100 tablets | `08964001549246` | DRAP registration 101141 |
+| Ponstan Forte 500 mg, 2 tablets | `08964004390319` | DRAP registration 006978 |
+| Qusel 25 mg, 30 tablets | `08961100971572` | DRAP registration 037684 |
 | Dove Dryness Care Shampoo, 360 mL (Pakistan retail listings) | `8961014264524` | [My Vitamin Store](https://www.myvitaminstore.pk/products/dove-dryness-bio-protein-care-shampoo-360ml), [NayaBazar](https://nayabazar.pk/product/dove-dryness-care-shampoo-for-dry-rough-hair-360-ml-S4ldvwd0a6aY6Thl6t6QoeCyT5SliB) |
 
-In **Record sales**, scan or enter the two Panadol codes and the Dove code, pressing Enter after each entry. Select **Complete sale**, then **Print receipt**. One pack of each totals PKR 900.00 after the demo discount. Scan the Ponstan code separately to exercise the prescription register using sample patient and prescriber details. In **Medicines**, look up `Demo Paracetamol Tablets` by medicine name or `Fever` by disease name. Use **Overview** to see near-expiry, expired and low-stock demo batches.
+In **Record sales**, scan or enter the Panadol, Ponstan Forte and Qusel codes, pressing Enter after each entry. Complete the demo prescription register fields for Qusel with sample patient and prescriber details. Select **Complete sale**, then **Print receipt**. One pack of each totals PKR 495.00 after the demo discount. A scanner can also send the 13-digit form of a 14-digit GTIN that starts with zero. In **Medicines**, look up `Demo Paracetamol Tablets` by medicine name or `Fever` by disease name. Use **Overview** to see near-expiry, expired and low-stock demo batches.
 
 To build from source on Windows x64 with Python 3.12, Node.js 22, Inno Setup 6, and internet access, run ./desktop/build.ps1 in PowerShell. The installer is written to desktop/release/PharmacyInventorySetup.exe. Internet access is used to assemble the installer on the build machine. The installer carries the files needed on the pharmacy PC.

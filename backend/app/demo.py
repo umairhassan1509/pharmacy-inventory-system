@@ -26,20 +26,25 @@ def seed_demo_catalog(admin_id):
         "release_type": "Immediate",
         "category": "Medicine",
     }
-    advance = Medicine(
+    panadol = Medicine(
         **paracetamol_tablets,
-        brand="Panadol", name="Advance (UK, 16 tablets)", barcode="5000347029462",
+        brand="Panadol", name="Original (200 tablets)", barcode="08964001549222",
         conditions=["Fever"], unit_price_minor=15000, minimum_stock=5,
     )
     extra = Medicine(
-        brand="Panadol", name="Extra Soluble (UK, 24 tablets)", barcode="5000347063282",
+        brand="Panadol", name="Extra (100 tablets)", barcode="08964001549246",
         strength="500 mg / 65 mg", generic_name="Paracetamol / Caffeine",
         category="Medicine", unit_price_minor=25000, minimum_stock=5,
     )
     ponstan = Medicine(
-        brand="Ponstan", name="Film-coated tablets (Switzerland, 12 tablets)",
-        barcode="7680392710287", strength="500 mg", generic_name="Mefenamic acid",
+        brand="Ponstan", name="Forte (2 tablets)",
+        barcode="08964004390319", strength="500 mg", generic_name="Mefenamic acid",
         category="Medicine", unit_price_minor=23000, minimum_stock=5,
+    )
+    qusel = Medicine(
+        brand="Qusel", name="Film-coated tablets (30 tablets)",
+        barcode="08961100971572", strength="25 mg", generic_name="Quetiapine",
+        category="Medicine", unit_price_minor=17000, minimum_stock=5,
         prescription_register=True,
     )
     shampoo = Medicine(
@@ -51,15 +56,16 @@ def seed_demo_catalog(admin_id):
         name="Demo Paracetamol Tablets", barcode="DEMO-PARA-500", conditions=["Fever"],
         unit_price_minor=10000, minimum_stock=5,
     )
-    db.session.add_all([advance, extra, ponstan, shampoo, out_of_stock])
+    db.session.add_all([panadol, extra, ponstan, qusel, shampoo, out_of_stock])
 
     today = date.today()
     batches = [
-        (advance, "DEMO-EXPIRED", 5, -2),
-        (advance, "DEMO-EXPIRING", 12, 6),
-        (advance, "DEMO-FRESH", 24, 365),
+        (panadol, "DEMO-EXPIRED", 5, -2),
+        (panadol, "DEMO-EXPIRING", 12, 6),
+        (panadol, "DEMO-FRESH", 24, 365),
         (extra, "DEMO-EXTRA", 18, 365),
-        (ponstan, "DEMO-RX", 4, 365),
+        (ponstan, "DEMO-FORTE", 20, 365),
+        (qusel, "DEMO-RX", 4, 365),
         (shampoo, "DEMO-DOVE", 20, 365),
     ]
     for product, number, quantity, days_to_expiry in batches:

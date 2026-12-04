@@ -151,15 +151,15 @@ def verify_install(app):
     assert login.status_code == 200
     headers = {"X-CSRFToken": login.json["csrf_token"]}
     medicines = client.get("/api/medicines", base_url=base_url).json["medicines"]
-    advance = next(item for item in medicines if item["barcode"] == "5000347029462")
-    batch = client.get(f"/api/fefo/{advance['id']}", base_url=base_url).json["batch"]
+    panadol = next(item for item in medicines if item["barcode"] == "08964001549222")
+    batch = client.get(f"/api/fefo/{panadol['id']}", base_url=base_url).json["batch"]
     assert batch["number"] in {"DEMO-EXPIRING", "DEMO-FRESH"}
     medicine_name = "Desktop verification medicine"
     previous = next((item for item in medicines if item["name"] == medicine_name), None)
     if previous:
         assert previous["usable_stock"] == 5
         return
-    checkout_codes = {"5000347029462", "5000347063282", "8961014264524"}
+    checkout_codes = {"08964001549222", "08964001549246", "8961014264524"}
     items = []
     for product in medicines:
         if product["barcode"] in checkout_codes:
