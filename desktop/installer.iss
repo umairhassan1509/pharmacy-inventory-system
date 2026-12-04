@@ -37,7 +37,7 @@ Name: "{group}\Pharmacy Inventory Demo"; Filename: "{app}\PharmacyInventory.exe"
 Name: "{commondesktop}\Pharmacy Inventory"; Filename: "{app}\PharmacyInventory.exe"
 
 [Run]
-Filename: "{app}\PharmacyInventory.exe"; Parameters: "--load-test-records"; Description: "Open Pharmacy Inventory and load test records into an empty catalog"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\PharmacyInventory.exe"; Parameters: "--load-test-records"; Description: "Open Pharmacy Inventory and load 1,000 demo medicines"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
 const

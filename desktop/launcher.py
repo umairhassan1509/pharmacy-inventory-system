@@ -160,6 +160,10 @@ def verify_install(app):
     assert login.status_code == 200
     headers = {"X-CSRFToken": login.json["csrf_token"]}
     medicines = client.get("/api/medicines", base_url=base_url).json["medicines"]
+    sample = [item for item in medicines if item["category"].startswith("Test stock · ")]
+    assert len(sample) == 1001
+    assert sum(item["category"] == "Test stock · Medicine" for item in sample) == 1000
+    assert any(item["barcode"] == "DEMO-MED-0995" and item["usable_stock"] > 0 for item in sample)
     panadol = next(item for item in medicines if item["barcode"] == "08964001549222")
     batch = client.get(f"/api/fefo/{panadol['id']}", base_url=base_url).json["batch"]
     assert batch["number"] in {"DEMO-EXPIRING", "DEMO-FRESH"}
