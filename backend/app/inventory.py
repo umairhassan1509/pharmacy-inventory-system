@@ -15,6 +15,7 @@ inventory = Blueprint("inventory", __name__, url_prefix="/api")
 
 CATALOG_FIELDS = {"generic_name": 160, "dosage_form": 80, "route": 80, "release_type": 80}
 CONDITION_LIMIT = 40
+TAX_CATEGORIES = {"DEFAULT", "STANDARD-RATED", "REDUCED-RATED", "ZERO-RATED", "EXEMPT"}
 
 
 def lookup_key(value):
@@ -246,8 +247,16 @@ def receive():
     number = text(data, "number", 80)
     quantity = integer(data, "quantity", 1)
     purchased, expiry = day(data, "purchase_date"), day(data, "expiry_date")
+    tax_category = data.get("tax_category", "DEFAULT")
+    if not isinstance(tax_category, str) or tax_category not in TAX_CATEGORIES:
+        abort(400, "Choose a valid tax category.")
+    manufactured = None
+    if data.get("manufacturing_date") not in (None, ""):
+        manufactured = day(data, "manufacturing_date")
     if purchased > date.today() or expiry < purchased:
         abort(400, "Check the purchase and expiry dates.")
+    if manufactured is not None and manufactured > purchased:
+        abort(400, "Manufacturing date must be on or before the purchase date.")
     # Locking the medicine also serializes creation of a new batch identity.
     med = db.session.scalar(
         db.select(Medicine).where(Medicine.id == medicine_id).with_for_update()
@@ -264,6 +273,8 @@ def receive():
             or prior.batch.number != number
             or prior.batch.expiry_date != expiry
             or prior.batch.purchase_date != purchased
+            or (manufactured is not None and prior.batch.manufacturing_date != manufactured)
+            or (prior.tax_category or "DEFAULT") != tax_category
         ):
             abort(409, "Request key has already been used for a different operation.")
         return jsonify(id=prior.batch_id, replayed=True)
@@ -280,6 +291,10 @@ def receive():
             )
         if batch.quantity + quantity > 100000000:
             abort(400, "Batch stock limit exceeded.")
+        if manufactured is not None:
+            if batch.manufacturing_date not in (None, manufactured):
+                abort(409, "Manufacturing date must match the existing batch.")
+            batch.manufacturing_date = manufactured
         batch.quantity += quantity
     else:
         batch = Batch(
@@ -287,6 +302,7 @@ def receive():
             number=number,
             quantity=quantity,
             purchase_date=purchased,
+            manufacturing_date=manufactured,
             expiry_date=expiry,
         )
         db.session.add(batch)
@@ -297,6 +313,7 @@ def receive():
             user_id=g.user.id,
             kind="received",
             quantity=quantity,
+            tax_category=tax_category,
             request_key=key,
         )
     )

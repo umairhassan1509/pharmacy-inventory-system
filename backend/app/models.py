@@ -53,6 +53,7 @@ class Batch(db.Model):
     number = db.Column(db.String(80), nullable=False)
     quantity = db.Column(db.Integer, nullable=False)
     purchase_date = db.Column(db.Date, nullable=False)
+    manufacturing_date = db.Column(db.Date)
     expiry_date = db.Column(db.Date, nullable=False, index=True)
     medicine = db.relationship(Medicine)
     __table_args__ = (
@@ -107,6 +108,7 @@ class Movement(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     kind = db.Column(db.String(20), nullable=False)
     quantity = db.Column(db.Integer, nullable=False)
+    tax_category = db.Column(db.String(24))
     reason = db.Column(db.String(255), nullable=False, default="")
     request_key = db.Column(db.String(64), unique=True, nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=now)

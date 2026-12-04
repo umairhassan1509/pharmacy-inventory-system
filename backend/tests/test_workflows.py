@@ -78,6 +78,42 @@ def receipt(client, headers, med, offset=30, number="A", quantity=20, key=None):
     )
 
 
+def test_receiving_batch_dates_and_invoice_category(client):
+    headers = login(client)
+    medicine_id = medicine(client, headers)
+    today = date.today()
+    data = {
+        "medicine_id": medicine_id,
+        "number": "RECEIVING-1",
+        "quantity": 10,
+        "purchase_date": today.isoformat(),
+        "expiry_date": (today + timedelta(days=30)).isoformat(),
+        "request_key": str(uuid4()),
+    }
+
+    assert client.post("/api/receipts", json=data, headers=headers).status_code == 201
+    manufactured = (today - timedelta(days=30)).isoformat()
+    second = dict(data, manufacturing_date=manufactured, tax_category="EXEMPT", request_key=str(uuid4()))
+    assert client.post("/api/receipts", json=second, headers=headers).status_code == 201
+    assert client.post("/api/receipts", json=second, headers=headers).json["replayed"]
+    assert client.post("/api/receipts", json=data, headers=headers).json["replayed"]
+
+    for change, expected in [
+        ({"tax_category": "0.0%"}, 400),
+        ({"tax_category": "ZERO-RATED"}, 409),
+        ({"manufacturing_date": (today + timedelta(days=1)).isoformat()}, 400),
+        ({"manufacturing_date": today.isoformat(), "request_key": str(uuid4())}, 409),
+    ]:
+        response = client.post("/api/receipts", json={**second, **change}, headers=headers)
+        assert response.status_code == expected
+
+    batch = client.get("/api/batches").json["batches"][0]
+    assert batch["manufacturing_date"] == manufactured
+    assert batch["quantity"] == 20
+    history = client.get("/api/movements").json["movements"]
+    assert [row["tax_category"] for row in history] == ["EXEMPT", "DEFAULT"]
+
+
 def test_csrf_login_hash_and_logout(app, client):
     assert client.get("/api/medicines").status_code == 401
     assert client.post("/api/auth/login", json={}).status_code == 400

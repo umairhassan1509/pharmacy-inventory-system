@@ -195,10 +195,16 @@ def verify_install(app):
     receipt = client.post("/api/receipts", base_url=base_url, headers=headers, json={
         "medicine_id": medicine.json["id"], "number": "DESKTOP-1", "quantity": 20,
         "purchase_date": date.today().isoformat(),
+        "manufacturing_date": (date.today() - timedelta(days=30)).isoformat(),
         "expiry_date": (date.today() + timedelta(days=30)).isoformat(),
+        "tax_category": "EXEMPT",
         "request_key": str(uuid4()),
     })
     assert receipt.status_code == 201
+    batch = client.get(f"/api/fefo/{medicine.json['id']}", base_url=base_url).json["batch"]
+    assert batch["manufacturing_date"] == (date.today() - timedelta(days=30)).isoformat()
+    history = client.get("/api/movements", base_url=base_url).json
+    assert history["movements"][0]["tax_category"] == "EXEMPT"
     sale = client.post("/api/sales", base_url=base_url, headers=headers, json={
         "batch_id": receipt.json["id"], "quantity": 15, "request_key": str(uuid4()),
     })

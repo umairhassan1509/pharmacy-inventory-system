@@ -72,6 +72,7 @@ def movements():
                 batch=m.batch.number,
                 kind=m.kind,
                 quantity=m.quantity,
+                tax_category=m.tax_category,
                 reason=m.reason,
                 user=m.user.name,
                 created_at=m.created_at.isoformat(),

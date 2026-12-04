@@ -40,7 +40,7 @@ const navigation = [
 const titles = {
   medicines: "Medicines and products",
   prescriptions: "Prescription sales register",
-  batches: "Every batch, accounted for.",
+  batches: "Batches & expiry",
   sales: "A sale with stock in sight.",
   history: "A record of every change.",
   reports: "See the whole picture.",
@@ -59,6 +59,7 @@ export default function App() {
   const [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [modal, setModal] = useState(null),
+    [receiving, setReceiving] = useState(false),
     [mobile, setMobile] = useState(false);
   const [query, setQuery] = useState(""),
     [status, setStatus] = useState(""),
@@ -67,6 +68,7 @@ export default function App() {
     [historyPage, setHistoryPage] = useState(1),
     [dates, setDates] = useState({ from: "", to: "" });
   const [refresh, setRefresh] = useState(0),
+    [receiptVersion, setReceiptVersion] = useState(0),
     [loading, setLoading] = useState(false);
   useEffect(() => {
     api("/auth/session")
@@ -134,10 +136,17 @@ export default function App() {
     canReport = user && ["admin", "manager"].includes(user.role);
   function navigate(p) {
     setPage(p);
+    setReceiving(false);
     setMobile(false);
     setQuery("");
     setNotice("");
     setError("");
+  }
+  function openReceiving() {
+    navigate("batches");
+    setStatus("");
+    setStock("");
+    setReceiving(true);
   }
   async function logout() {
     try {
@@ -271,7 +280,7 @@ export default function App() {
             {page === "dashboard" && (canReceive || canSell) && (
               <div className="button-row">
                 {canReceive && (
-                  <button className="button" onClick={() => setModal({ type: "receive" })}>
+                  <button className="button" onClick={openReceiving}>
                     <Plus size={17} />
                     Receive stock
                   </button>
@@ -324,10 +333,10 @@ export default function App() {
                   Add product
                 </button>
               )}
-              {page === "batches" && canReceive && (
+              {page === "batches" && canReceive && !receiving && (
                 <button
                   className="button"
-                  onClick={() => setModal({ type: "receive" })}
+                  onClick={openReceiving}
                 >
                   <Plus size={17} />
                   Receive stock
@@ -368,8 +377,28 @@ export default function App() {
           {page === "medicines" && (
             <MedicineLookup key={refresh} canFindAlternatives={user.role === "admin"} />
           )}
+          {page === "batches" && canReceive && receiving && (
+            <section className="panel receiving-panel" aria-labelledby="receiving-title">
+              <header className="panel-header"><h2 id="receiving-title">Receive stock</h2></header>
+              <RecordForm
+                key={receiptVersion}
+                type="receive"
+                medicines={medicines}
+                batches={batches}
+                onClose={() => setReceiving(false)}
+                onSaved={() => {
+                  setReceiptVersion((version) => version + 1);
+                  setRefresh((version) => version + 1);
+                  setNotice("Stock received.");
+                }}
+              />
+            </section>
+          )}
           {["medicines", "batches"].includes(page) && (
             <section className="panel">
+              {page === "batches" && receiving && (
+                <header className="panel-header batch-list-header"><h2>Existing batches</h2></header>
+              )}
               <div className="table-toolbar">
                 <label className="search">
                   <Search size={18} />
@@ -426,6 +455,7 @@ export default function App() {
                   columns={[
                     "Medicine / batch",
                     "Purchase date",
+                    "Manufacturing date",
                     "Expiry date",
                     "Quantity",
                     "Status",
@@ -443,6 +473,7 @@ export default function App() {
                         <small>{b.number}</small>
                       </td>
                       <td>{b.purchase_date}</td>
+                      <td>{b.manufacturing_date || "—"}</td>
                       <td>{b.expiry_date}</td>
                       <td>{b.quantity}</td>
                       <td>
@@ -492,6 +523,7 @@ export default function App() {
                   "Movement",
                   "Change",
                   "Staff",
+                  "Tax category",
                   "Reason",
                 ]}
                 rows={history?.movements || []}
@@ -510,6 +542,7 @@ export default function App() {
                       {m.quantity}
                     </td>
                     <td>{m.user}</td>
+                    <td>{m.tax_category || "—"}</td>
                     <td>{m.reason || "—"}</td>
                   </tr>
                 )}
@@ -638,7 +671,6 @@ export default function App() {
           title={
             {
               medicine: modal.record ? "Edit product" : modal.brand ? "Add variant" : "Add product",
-              receive: "Receive stock",
               sale: "Record sale",
               adjust: "Adjust stock",
               user: modal.record ? "Manage team member" : "Add team member",
