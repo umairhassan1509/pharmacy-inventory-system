@@ -164,4 +164,17 @@ Download PharmacyInventorySetup.exe from the repository's Releases and run it on
 
 The desktop app runs Flask and MySQL on the same computer and opens the React interface in a WebView2 window. It uses the Windows account's own database under %LOCALAPPDATA%/PharmacyInventory/Data. Use the same Windows account for daily use across pharmacy staff shifts and sign in with each staff member's separate app account. Upgrades preserve the data folder. The desktop edition uses a single Flask process and in-memory login limits. Docker remains available for development.
 
+### Test checkout with the demo catalog
+
+Open **Pharmacy Inventory Demo** from the Windows Start menu. Create a demo administrator on the first launch. The app fills the demo catalog once and keeps the database and login separate under `%LOCALAPPDATA%/PharmacyInventory/Demo`. Prices, batch dates, quantities, and the 10% discount are sample values. A demo medicine with no stock is available for testing generic lookup.
+
+| Exact pack | Test barcode | Pack reference |
+| --- | --- | --- |
+| Panadol Advance 500 mg, 16 tablets (UK) | `5000347029462` | [OpenPrescribing / NHS dm+d](https://openprescribing.net/dmd/ampp/14972611000001101/) |
+| Panadol Extra Soluble, 24 tablets (UK) | `5000347063282` | [OpenPrescribing / NHS dm+d](https://openprescribing.net/dmd/ampp/4928611000001104/) |
+| Ponstan 500 mg, 12 film-coated tablets (Switzerland) | `7680392710287` | [Refdata](https://sai.refdata.ch/?atc=M01AG01&isfv=true) |
+| Dove Dryness Care Shampoo, 360 mL (Pakistan retail listings) | `8961014264524` | [My Vitamin Store](https://www.myvitaminstore.pk/products/dove-dryness-bio-protein-care-shampoo-360ml), [NayaBazar](https://nayabazar.pk/product/dove-dryness-care-shampoo-for-dry-rough-hair-360-ml-S4ldvwd0a6aY6Thl6t6QoeCyT5SliB) |
+
+In **Record sales**, scan or enter the two Panadol codes and the Dove code, pressing Enter after each entry. Select **Complete sale**, then **Print receipt**. One pack of each totals PKR 900.00 after the demo discount. Scan the Ponstan code separately to exercise the prescription register using sample patient and prescriber details. In **Medicines**, look up `Demo Paracetamol Tablets` by medicine name or `Fever` by disease name. Use **Overview** to see near-expiry, expired and low-stock demo batches.
+
 To build from source on Windows x64 with Python 3.12, Node.js 22, Inno Setup 6, and internet access, run ./desktop/build.ps1 in PowerShell. The installer is written to desktop/release/PharmacyInventorySetup.exe. Internet access is used to assemble the installer on the build machine. The installer carries the files needed on the pharmacy PC.
