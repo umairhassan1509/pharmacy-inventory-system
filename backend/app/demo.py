@@ -1,4 +1,4 @@
-"""Populate a new, isolated desktop demo profile."""
+"""Populate an empty desktop catalog with sample stock."""
 
 from datetime import date, timedelta
 from uuid import uuid4
@@ -9,14 +9,15 @@ from .extensions import db
 from .models import Batch, Medicine, Movement, Settings
 
 
-def seed_demo_catalog(admin_id):
-    if current_app.config.get("DESKTOP_DEMO") is not True:
-        raise RuntimeError("The demo catalog requires a separate demo profile.")
+def seed_demo_catalog(admin_id, *, separate_profile=True):
+    allowed = "DESKTOP_DEMO" if separate_profile else "DESKTOP_TEST_RECORDS"
+    if current_app.config.get(allowed) is not True:
+        raise RuntimeError("The desktop test catalog is unavailable.")
 
     settings = db.session.get(Settings, 1, with_for_update=True)
-    if db.session.scalar(db.select(Medicine.id).limit(1)) is not None:
+    if db.session.scalar(db.select(Medicine.id).order_by(Medicine.id).limit(1).with_for_update()) is not None:
         db.session.rollback()
-        return
+        return False
 
     paracetamol_tablets = {
         "generic_name": "Paracetamol",
@@ -56,7 +57,11 @@ def seed_demo_catalog(admin_id):
         name="Demo Paracetamol Tablets", barcode="DEMO-PARA-500", conditions=["Fever"],
         unit_price_minor=10000, minimum_stock=5,
     )
-    db.session.add_all([panadol, extra, ponstan, qusel, shampoo, out_of_stock])
+    products = [panadol, extra, ponstan, qusel, shampoo, out_of_stock]
+    if not separate_profile:
+        for product in products:
+            product.category = f"Test stock · {product.category}"
+    db.session.add_all(products)
 
     today = date.today()
     batches = [
@@ -79,6 +84,8 @@ def seed_demo_catalog(admin_id):
             reason="Opening demo stock", request_key=str(uuid4()),
         ))
 
-    settings.near_expiry_days = 7
-    settings.discount_bps = 1000
+    if separate_profile:
+        settings.near_expiry_days = 7
+        settings.discount_bps = 1000
     db.session.commit()
+    return True
