@@ -280,7 +280,7 @@ export default function App() {
             {page === "dashboard" && (canReceive || canSell) && (
               <div className="button-row">
                 {canReceive && (
-                  <button className="button" onClick={openReceiving}>
+                  <button className="button" onClick={openReceiving} disabled={!data}>
                     <Plus size={17} />
                     Receive stock
                   </button>
@@ -337,6 +337,7 @@ export default function App() {
                 <button
                   className="button"
                   onClick={openReceiving}
+                  disabled={!data}
                 >
                   <Plus size={17} />
                   Receive stock
