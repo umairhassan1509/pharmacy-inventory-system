@@ -29,6 +29,7 @@ def batch_dict(batch):
         number=batch.number,
         quantity=batch.quantity,
         purchase_date=batch.purchase_date.isoformat(),
+        manufacturing_date=batch.manufacturing_date.isoformat() if batch.manufacturing_date else None,
         expiry_date=batch.expiry_date.isoformat(),
         status=expiry_status(batch),
     )

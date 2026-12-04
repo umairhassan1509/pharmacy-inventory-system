@@ -166,7 +166,7 @@ export default function RecordForm({
     </>
   );
   return (
-    <form className="record-form" onSubmit={submit}>
+    <form className={type === "receive" ? "record-form receiving-form" : "record-form"} onSubmit={submit}>
       {type === "medicine" && (
         <>
           <Field
@@ -277,17 +277,20 @@ export default function RecordForm({
       )}
       {type === "receive" && (
         <>
-          {selectMedicine}
-          <Field label="Batch number" name="number" maxLength={80} required />
-          <Field
-            label="Quantity received"
-            name="quantity"
-            type="number"
-            min="1"
-            max="100000000"
-            required
-          />
-          <div className="form-grid">
+          <div className="receiving-product">
+            {selectMedicine}
+            <Field label="Tax category">
+              <select name="tax_category" defaultValue="DEFAULT">
+                <option value="DEFAULT">Default</option>
+                <option value="STANDARD-RATED">Standard-rated</option>
+                <option value="REDUCED-RATED">Reduced-rated</option>
+                <option value="ZERO-RATED">Zero-rated</option>
+                <option value="EXEMPT">Exempt</option>
+              </select>
+            </Field>
+          </div>
+          <div className="receiving-batch">
+            <Field label="Batch number" name="number" maxLength={80} required />
             <Field
               label="Purchase date"
               name="purchase_date"
@@ -295,17 +298,22 @@ export default function RecordForm({
               defaultValue={new Date().toLocaleDateString("en-CA")}
               required
             />
+            <Field label="Manufacturing date (MFG)" name="manufacturing_date" type="date" />
             <Field
               label="Expiry date"
               name="expiry_date"
               type="date"
               required
             />
+            <Field
+              label="Quantity received"
+              name="quantity"
+              type="number"
+              min="1"
+              max="100000000"
+              required
+            />
           </div>
-          <p className="form-help">
-            To receive more of an existing batch, enter its matching batch
-            number and dates.
-          </p>
         </>
       )}
       {type === "sale" && (
@@ -501,6 +509,9 @@ export default function RecordForm({
       )}
       <ErrorMessage error={error} />
       <div className="modal-actions">
+        {type === "receive" && (
+          <p className="form-help receiving-note">Use the category on the purchase invoice. For an existing batch, use the same batch number and dates.</p>
+        )}
         <button
           type="button"
           className="button outline"
