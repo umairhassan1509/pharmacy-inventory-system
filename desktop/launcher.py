@@ -20,6 +20,7 @@ import webview
 
 from app import create_app
 from app.cli import create_administrator
+from app.demo import seed_demo_catalog
 from app.extensions import db
 from app.models import User
 from database import LocalDatabase
@@ -47,13 +48,13 @@ def only_instance(home):
             msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def setup_admin(app):
+def setup_admin(app, *, demo=False):
     with app.app_context():
         if db.session.scalar(db.select(User.id).limit(1)) is not None:
             return True
     root = tk.Tk()
     root.withdraw()
-    title = "Create the pharmacy administrator"
+    title = "Create the demo administrator" if demo else "Create the pharmacy administrator"
     try:
         fields = (("name", "Full name", ""), ("email", "Email address", ""),
                   ("password", "Password (at least 12 characters)", "*"))
@@ -97,9 +98,15 @@ def make_app(database, bundle):
     return app
 
 
-def open_window(app, home):
-    if not setup_admin(app):
+def open_window(app, home, *, demo=False):
+    if not setup_admin(app, demo=demo):
         return
+    if demo:
+        with app.app_context():
+            admin_id = db.session.scalar(
+                db.select(User.id).where(User.role == "admin").order_by(User.id).limit(1)
+            )
+            seed_demo_catalog(admin_id)
     server = create_server(app, host="127.0.0.1", port=0, threads=4, asyncore_loop_timeout=1)
     worker = Thread(target=server.run, daemon=True)
     worker.start()
@@ -107,7 +114,8 @@ def open_window(app, home):
         webview.settings["ALLOW_DOWNLOADS"] = True
         webview.settings["ALLOW_FILE_URLS"] = False
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
-        webview.create_window("Pharmacy Inventory", f"http://127.0.0.1:{server.effective_port}",
+        title = "Pharmacy Inventory — Demo" if demo else "Pharmacy Inventory"
+        webview.create_window(title, f"http://127.0.0.1:{server.effective_port}",
                               width=1200, height=800, min_size=(550, 480))
         webview.start(gui="edgechromium", private_mode=False, storage_path=str(home / "webview"))
     finally:
@@ -133,6 +141,8 @@ def verify_install(app):
 
             existing.password_hash = password_hasher.hash(password)
             db.session.commit()
+        admin_id = db.session.scalar(db.select(User.id).where(User.email == email))
+        seed_demo_catalog(admin_id)
 
     session = client.get("/api/auth/session", base_url=base_url)
     csrf = session.json["csrf_token"]
@@ -140,15 +150,34 @@ def verify_install(app):
                         json={"email": email, "password": password}, headers={"X-CSRFToken": csrf})
     assert login.status_code == 200
     headers = {"X-CSRFToken": login.json["csrf_token"]}
-    medicine_name = "Desktop verification medicine"
     medicines = client.get("/api/medicines", base_url=base_url).json["medicines"]
+    panadol = next(item for item in medicines if item["barcode"] == "08964001549222")
+    batch = client.get(f"/api/fefo/{panadol['id']}", base_url=base_url).json["batch"]
+    assert batch["number"] in {"DEMO-EXPIRING", "DEMO-FRESH"}
+    medicine_name = "Desktop verification medicine"
     previous = next((item for item in medicines if item["name"] == medicine_name), None)
     if previous:
         assert previous["usable_stock"] == 5
         return
+    checkout_codes = {"08964001549222", "08964001549246", "8961014264524"}
+    items = []
+    for product in medicines:
+        if product["barcode"] in checkout_codes:
+            quote = client.get(f"/api/fefo/{product['id']}", base_url=base_url).json
+            items.append({"batch_id": quote["batch"]["id"], "quantity": 1,
+                          "expected_pricing": quote["pricing"]})
+    assert len(items) == 3
+    checkout = client.post("/api/invoices", base_url=base_url, headers=headers,
+                           json={"items": items, "request_key": str(uuid4())})
+    assert checkout.status_code == 201
+    invoice = checkout.json["invoice"]
+    assert len(invoice["items"]) == 3 and invoice["total_pkr"] == "900.00"
+    saved = client.get(f"/api/invoices/{invoice['number']}", base_url=base_url)
+    assert saved.json["invoice"] == invoice
+
     medicine = client.post("/api/medicines", base_url=base_url, headers=headers,
                            json={"name": medicine_name, "strength": "500 mg",
-                                 "category": "Test", "minimum_stock": 10})
+                                 "category": "Test", "minimum_stock": 10, "unit_price": "100"})
     assert medicine.status_code == 201
     receipt = client.post("/api/receipts", base_url=base_url, headers=headers, json={
         "medicine_id": medicine.json["id"], "number": "DESKTOP-1", "quantity": 20,
@@ -167,7 +196,9 @@ def verify_install(app):
 
 def main():
     verify = sys.argv[1:] == ["--verify-install"]
-    home = Path(os.environ["LOCALAPPDATA"]) / "PharmacyInventory" / ("Verification" if verify else "Data")
+    demo = sys.argv[1:] == ["--demo"]
+    profile = "Verification" if verify else "Demo" if demo else "Data"
+    home = Path(os.environ["LOCALAPPDATA"]) / "PharmacyInventory" / profile
     home.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=home / "desktop.log", level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
@@ -175,10 +206,11 @@ def main():
         bundle, distribution = resources()
         with only_instance(home), LocalDatabase(distribution, home) as database:
             app = make_app(database, bundle)
+            app.config["DESKTOP_DEMO"] = demo or verify
             if verify:
                 verify_install(app)
             else:
-                open_window(app, home)
+                open_window(app, home, demo=demo)
         return 0
     except Exception as error:
         logging.exception("Desktop startup failed")

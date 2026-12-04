@@ -15,7 +15,7 @@ function ReceiptContent({ invoice, className }) {
         <tbody>
           {invoice.items.map((item, index) => (
             <tr key={index}>
-              <td>{item.name} · {item.strength}<small>Batch {item.batch_number}</small></td>
+              <td>{[item.brand, item.name, item.strength].filter(Boolean).join(" · ")}<small>Batch {item.batch_number}</small></td>
               <td>{item.quantity}</td>
               <td>{item.unit_price_pkr}</td>
               <td>{item.total_pkr}</td>

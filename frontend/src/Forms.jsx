@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, operationKey } from "./api";
+import { productByBarcode } from "./barcodes";
 import { ErrorMessage, Field } from "./components/UI";
 import PrescriptionFields, { readPrescription } from "./PrescriptionFields";
 
@@ -47,8 +48,7 @@ export default function RecordForm({
     setMedicine(id);
   }
   function findBarcode() {
-    const scanned = barcode.trim().toUpperCase();
-    const product = scanned && medicines.find((item) => item.barcode === scanned);
+    const product = productByBarcode(medicines, barcode);
     if (!product) {
       setError("Barcode is not registered. Add it to the product in Medicines first.");
       return;
