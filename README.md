@@ -166,6 +166,8 @@ The desktop app runs Flask and MySQL on the same computer and opens the React in
 
 ### Test checkout with the demo catalog
 
+Leave **Open Pharmacy Inventory and load test records into an empty catalog** checked when finishing setup. The installer opens the regular app and populates its empty catalog with the sample products and batches. On a new installation, complete the administrator setup first. The records then appear in **Medicines** after you sign in. The app preserves any existing catalog, discount, and expiry settings.
+
 Open **Pharmacy Inventory Demo** from the Windows Start menu. Create a demo administrator on the first launch. The app fills the demo catalog once and keeps the database and login separate under `%LOCALAPPDATA%/PharmacyInventory/Demo`. Prices, batch dates, quantities, and the 10% discount are sample values. A demo medicine with no stock is available for testing generic lookup.
 
 | Exact pack | Test barcode | Pack reference |

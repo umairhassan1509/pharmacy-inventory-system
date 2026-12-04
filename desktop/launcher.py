@@ -22,7 +22,7 @@ from app import create_app
 from app.cli import create_administrator
 from app.demo import seed_demo_catalog
 from app.extensions import db
-from app.models import User
+from app.models import Settings, User
 from database import LocalDatabase
 
 
@@ -98,15 +98,19 @@ def make_app(database, bundle):
     return app
 
 
-def open_window(app, home, *, demo=False):
+def seed_startup_catalog(app, *, demo):
+    with app.app_context():
+        admin_id = db.session.scalar(
+            db.select(User.id).where(User.role == "admin").order_by(User.id).limit(1)
+        )
+        seed_demo_catalog(admin_id, separate_profile=demo)
+
+
+def open_window(app, home, *, demo=False, preload=False):
     if not setup_admin(app, demo=demo):
         return
-    if demo:
-        with app.app_context():
-            admin_id = db.session.scalar(
-                db.select(User.id).where(User.role == "admin").order_by(User.id).limit(1)
-            )
-            seed_demo_catalog(admin_id)
+    if demo or preload:
+        seed_startup_catalog(app, demo=demo)
     server = create_server(app, host="127.0.0.1", port=0, threads=4, asyncore_loop_timeout=1)
     worker = Thread(target=server.run, daemon=True)
     worker.start()
@@ -141,9 +145,14 @@ def verify_install(app):
 
             existing.password_hash = password_hasher.hash(password)
             db.session.commit()
-        admin_id = db.session.scalar(db.select(User.id).where(User.email == email))
-        seed_demo_catalog(admin_id)
+        settings = db.session.get(Settings, 1)
+        original_rules = (settings.near_expiry_days, settings.discount_bps)
 
+    seed_startup_catalog(app, demo=False)
+    seed_startup_catalog(app, demo=False)
+    with app.app_context():
+        settings = db.session.get(Settings, 1)
+        assert (settings.near_expiry_days, settings.discount_bps) == original_rules
     session = client.get("/api/auth/session", base_url=base_url)
     csrf = session.json["csrf_token"]
     login = client.post("/api/auth/login", base_url=base_url,
@@ -171,7 +180,7 @@ def verify_install(app):
                            json={"items": items, "request_key": str(uuid4())})
     assert checkout.status_code == 201
     invoice = checkout.json["invoice"]
-    assert len(invoice["items"]) == 3 and invoice["total_pkr"] == "900.00"
+    assert len(invoice["items"]) == 3 and invoice["total_pkr"] == "1000.00"
     saved = client.get(f"/api/invoices/{invoice['number']}", base_url=base_url)
     assert saved.json["invoice"] == invoice
 
@@ -197,6 +206,7 @@ def verify_install(app):
 def main():
     verify = sys.argv[1:] == ["--verify-install"]
     demo = sys.argv[1:] == ["--demo"]
+    preload = sys.argv[1:] == ["--load-test-records"]
     profile = "Verification" if verify else "Demo" if demo else "Data"
     home = Path(os.environ["LOCALAPPDATA"]) / "PharmacyInventory" / profile
     home.mkdir(parents=True, exist_ok=True)
@@ -206,11 +216,12 @@ def main():
         bundle, distribution = resources()
         with only_instance(home), LocalDatabase(distribution, home) as database:
             app = make_app(database, bundle)
-            app.config["DESKTOP_DEMO"] = demo or verify
+            app.config["DESKTOP_DEMO"] = demo
+            app.config["DESKTOP_TEST_RECORDS"] = preload or verify
             if verify:
                 verify_install(app)
             else:
-                open_window(app, home, demo=demo)
+                open_window(app, home, demo=demo, preload=preload)
         return 0
     except Exception as error:
         logging.exception("Desktop startup failed")
