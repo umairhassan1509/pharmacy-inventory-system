@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  Pill,
   LayoutDashboard,
   Package,
   Layers,
@@ -39,7 +38,6 @@ const navigation = [
   ["users", "Team access", Users],
 ];
 const titles = {
-  dashboard: "A little clarity, every day.",
   medicines: "Medicines and products",
   prescriptions: "Prescription sales register",
   batches: "Every batch, accounted for.",
@@ -200,12 +198,8 @@ export default function App() {
             navigate("dashboard");
           }}
         >
-          <span className="brand-mark">
-            <Pill size={22} />
-          </span>
-          <span>
-            Pharmacy<small>Inventory workspace</small>
-          </span>
+          <img className="brand-mark" src="/pharmacy.svg" alt="" />
+          <span>Pharmacy</span>
         </a>
         <button
           className="mobile-close icon-button"
@@ -214,7 +208,6 @@ export default function App() {
         >
           <X />
         </button>
-        <div className="sidebar-label">WORKSPACE</div>
         <nav>
           {navigation
             .filter(([id]) => id !== "users" || user.role === "admin")
@@ -245,7 +238,7 @@ export default function App() {
             <LogOut size={18} />
             Sign out
           </button>
-          <div className="profile">
+          <div className="profile" title={user.name}>
             <span className="avatar">
               {user.name.slice(0, 2).toUpperCase()}
             </span>
@@ -274,13 +267,24 @@ export default function App() {
           >
             <Menu />
           </button>
-          <span>
-            Workspace{" "}
-            <span className="breadcrumb">
-              / {navigation.find((n) => n[0] === page)?.[1]}
-            </span>
-          </span>
-          <div>
+          <div className="topbar-tools">
+            {page === "dashboard" && (canReceive || canSell) && (
+              <div className="button-row">
+                {canReceive && (
+                  <button className="button" onClick={() => setModal({ type: "receive" })}>
+                    <Plus size={17} />
+                    Receive stock
+                  </button>
+                )}
+                {canSell && (
+                  <button className="button outline" onClick={() => navigate("sales")}>
+                    <ShoppingBag size={17} />
+                    Record sale
+                  </button>
+                )}
+              </div>
+            )}
+
             <span className="today">
               {new Date().toLocaleDateString(undefined, {
                 day: "numeric",
@@ -301,56 +305,45 @@ export default function App() {
             </button>
           </div>
         </header>
-        <main className="main-content">
-          <header className="page-heading">
-            <div>
-              <p className="eyebrow">PHARMACY INVENTORY</p>
-              <h1>{titles[page]}</h1>
-            </div>
-            {page === "dashboard" && (canReceive || canSell) && (
-              <div className="button-row">
-                {canReceive && (
-                  <button className="button" onClick={() => setModal({ type: "receive" })}>
-                    <Plus size={17} />
-                    Receive stock
-                  </button>
-                )}
-                {canSell && (
-                  <button className="button outline" onClick={() => navigate("sales")}>
-                    <ShoppingBag size={17} />
-                    Record sale
-                  </button>
-                )}
+        <main
+          className={page === "dashboard" ? "main-content overview-content" : "main-content"}
+          aria-label={page === "dashboard" ? "Overview" : undefined}
+        >
+          {page !== "dashboard" && (
+            <header className="page-heading">
+              <div>
+                <p className="eyebrow">PHARMACY INVENTORY</p>
+                <h1>{titles[page]}</h1>
               </div>
-            )}
-            {page === "medicines" && canReceive && (
-              <button
-                className="button"
-                onClick={() => setModal({ type: "medicine" })}
-              >
-                <Plus size={17} />
-                Add product
-              </button>
-            )}
-            {page === "batches" && canReceive && (
-              <button
-                className="button"
-                onClick={() => setModal({ type: "receive" })}
-              >
-                <Plus size={17} />
-                Receive stock
-              </button>
-            )}
-            {page === "users" && (
-              <button
-                className="button"
-                onClick={() => setModal({ type: "user" })}
-              >
-                <Plus size={17} />
-                Add team member
-              </button>
-            )}
-          </header>
+              {page === "medicines" && canReceive && (
+                <button
+                  className="button"
+                  onClick={() => setModal({ type: "medicine" })}
+                >
+                  <Plus size={17} />
+                  Add product
+                </button>
+              )}
+              {page === "batches" && canReceive && (
+                <button
+                  className="button"
+                  onClick={() => setModal({ type: "receive" })}
+                >
+                  <Plus size={17} />
+                  Receive stock
+                </button>
+              )}
+              {page === "users" && (
+                <button
+                  className="button"
+                  onClick={() => setModal({ type: "user" })}
+                >
+                  <Plus size={17} />
+                  Add team member
+                </button>
+              )}
+            </header>
+          )}
           <ErrorMessage error={error} />
           {notice && (
             <div className="success" role="status">
