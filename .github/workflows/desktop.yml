@@ -46,6 +46,8 @@ jobs:
             ForEach-Object { "$($_.Hash.ToLowerInvariant())  PharmacyInventorySetup.exe" } |
             Set-Content -Encoding ascii ./desktop/release/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'push'
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         with:
           name: PharmacyInventorySetup-windows-x64
           path: |
