@@ -6,6 +6,8 @@ import subprocess
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from uuid import uuid4
 
 
@@ -89,6 +91,43 @@ saved_bill = request('/api/invoices', 'POST', bill, 201)['invoice']
 assert saved_bill['total_pkr'] == '30.00' and len(saved_bill['items']) == 2
 assert request('/api/invoices', 'POST', bill)['replayed']
 assert request(f"/api/invoices/{saved_bill['number']}")['invoice'] == saved_bill
+assert request('/api/invoices?q=CI+Inventory')['invoices'][0]['number'] == saved_bill['number']
+
+# Two independently signed-in counters race for the last unit in shared MySQL.
+last_batch = request('/api/receipts', 'POST', {
+    **receipt, 'medicine_id': second, 'number': 'LAST-UNIT', 'quantity': 1,
+    'request_key': str(uuid4()),
+}, 201)['id']
+counter_emails = [f'counter-{uuid4().hex}@example.test' for _ in range(2)]
+for counter_email in counter_emails:
+    request('/api/users', 'POST', {
+        'name': 'CI counter', 'email': counter_email, 'password': password, 'role': 'pharmacist',
+    }, 201)
+ready = Barrier(2, timeout=20)
+
+
+def counter_sale(counter_email):
+    counter = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    with counter.open(base + '/api/auth/session', timeout=15) as response:
+        token = json.load(response)['csrf_token']
+    login_request = urllib.request.Request(base + '/api/auth/login', method='POST',
+        headers={'Content-Type': 'application/json', 'X-CSRFToken': token},
+        data=json.dumps({'email': counter_email, 'password': password}).encode())
+    with counter.open(login_request, timeout=15) as response:
+        token = json.load(response)['csrf_token']
+    attempt = urllib.request.Request(base + '/api/sales', method='POST',
+        headers={'Content-Type': 'application/json', 'X-CSRFToken': token},
+        data=json.dumps({'batch_id': last_batch, 'quantity': 1, 'request_key': str(uuid4())}).encode())
+    ready.wait()
+    try:
+        with counter.open(attempt, timeout=20) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+with ThreadPoolExecutor(max_workers=2) as counters:
+    assert sorted(counters.map(counter_sale, counter_emails)) == [201, 409]
 request('/api/auth/logout', 'POST', {})
 request('/api/medicines', expected=401)
 assert b'<div id="root">' in request('/')
