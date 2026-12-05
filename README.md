@@ -104,7 +104,8 @@ Authorization is enforced by the API. Account access changes invalidate existing
 
 - A batch is identified by its medicine and batch number. Receiving additional stock requires matching purchase and expiry dates. A different physical batch needs its own batch number.
 - Dates use ISO `YYYY-MM-DD`. An expiry date equal to today's date is eligible through that day. The application process calendar determines today. Confirm the pharmacy's desired timezone and expiry-day convention before production use.
-- The default near-expiry window is 90 days, including today. Administrators can change it.
+- The default near-expiry window is seven days, including today. Administrators can change it. Upgrading replaces the previous 90-day setting with seven days and preserves other values.
+- The first active administrator is the main administrator. On upgrade, any additional administrator accounts become managers and must sign in again.
 - Usable stock includes positive quantities in unexpired batches. Expired units are excluded from low-stock and reorder calculations.
 - FEFO chooses eligible stock by earliest expiry, then batch ID. Staff may select another eligible batch.
 - Reorder target = max(2 × minimum stock, ceil(last 30 days' sales ÷ 30 × planning days)). Suggested quantity = max(0, target − usable stock). Default planning window is 30 days. This initial estimate uses a fixed 30-day denominator, including for newly created records.
@@ -163,6 +164,10 @@ For the initial deployment, set `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_NAME`, and
 Download PharmacyInventorySetup.exe from the repository's Releases and run it on a 64-bit Windows computer. Setup creates a desktop shortcut and installs the bundled runtimes. A Windows administrator approves the installation once. Open the shortcut and create the first pharmacy administrator. Daily use and installation can run without an internet connection.
 
 The desktop app runs Flask and MySQL on the same computer and opens the React interface in a WebView2 window. It uses the Windows account's own database under %LOCALAPPDATA%/PharmacyInventory/Data. Use the same Windows account for daily use across pharmacy staff shifts and sign in with each staff member's separate app account. Upgrades preserve the data folder. The desktop edition uses a single Flask process and in-memory login limits. Docker remains available for development.
+
+Windows expiry reminders check at 9 a.m. and when the Windows user signs in. They use the active Windows account and local database, including when the pharmacy window is closed.
+
+Use **Settings → Download database backup** as administrator. Keep the SQL backup somewhere private. To restore and inspect a backup, open **Pharmacy Inventory Recovery** in the Start menu and select the downloaded SQL backup on its first launch. Sign in using an account from that backup. Recovery runs in its own database and leaves the working inventory intact. Subsequent launches open the saved recovery profile.
 
 ### Test checkout with the demo catalog
 

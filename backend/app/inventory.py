@@ -61,9 +61,9 @@ def medicines():
 def lookup_medicines():
     mode = request.args.get("mode")
     query = lookup_key(text(request.args, "q", 200))
-    if mode not in ("medicine", "condition"):
-        abort(400, "Choose medicine name or disease name.")
-    if mode == "medicine" and g.user.role != "admin":
+    if mode not in ("medicine", "condition", "generic"):
+        abort(400, "Choose medicine name, generic name, or disease name.")
+    if mode in ("medicine", "generic") and g.user.role != "admin":
         abort(403, "Only the administrator can look up generic stock matches.")
 
     rows = list(db.session.execute(medicine_stock().order_by(Medicine.name, Medicine.id)))
@@ -75,10 +75,20 @@ def lookup_medicines():
                 if quantity > 0 and query in map(lookup_key, med.conditions or [])
             ]
         )
+    if mode == "generic":
+        return jsonify(medicines=[
+            stock_match(med, quantity) for med, quantity in rows
+            if quantity > 0 and lookup_key(med.generic_name) == query
+        ])
 
     matches = []
     for med, quantity in rows:
-        if query not in (lookup_key(med.name), lookup_key(f"{med.name} {med.strength}")):
+        if query not in (
+            lookup_key(med.name),
+            lookup_key(f"{med.name} {med.strength}"),
+            lookup_key(med.brand),
+            lookup_key(f"{med.brand or ''} {med.name}"),
+        ):
             continue
         key = product_key(med)
         alternatives = []

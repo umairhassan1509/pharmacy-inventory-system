@@ -70,6 +70,7 @@ class Invoice(db.Model):
     request_key = db.Column(db.String(64), unique=True, nullable=False)
     request_digest = db.Column(db.String(64), nullable=False)
     receipt = db.Column(db.JSON, nullable=False)
+    product_search = db.Column(db.Text)
 
 
 class Sale(db.Model):
@@ -118,6 +119,6 @@ class Movement(db.Model):
 
 class Settings(db.Model):
     id = db.Column(db.Integer, primary_key=True, default=1)
-    near_expiry_days = db.Column(db.Integer, nullable=False, default=90)
+    near_expiry_days = db.Column(db.Integer, nullable=False, default=7)
     reorder_days = db.Column(db.Integer, nullable=False, default=30)
     discount_bps = db.Column(db.Integer, nullable=False, default=0, server_default="0")

@@ -442,7 +442,7 @@ export default function RecordForm({
               value={role}
               onChange={(e) => setRole(e.target.value)}
             >
-              {["admin", "inventory", "pharmacist", "manager"].map((r) => (
+              {(record?.role === "admin" ? ["admin"] : ["inventory", "pharmacist", "manager"]).map((r) => (
                 <option key={r} value={r}>
                   {r}
                 </option>
@@ -469,6 +469,9 @@ export default function RecordForm({
       )}
       {type === "settings" && (
         <>
+          {record.backup_available && (
+            <p className="form-help"><a className="button outline" href="/api/backups/local">Download database backup</a></p>
+          )}
           <Field
             label="Near-expiry alert window (days)"
             name="near_expiry_days"

@@ -5,6 +5,9 @@ import logging
 import secrets
 import socket
 import subprocess
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
 import pymysql
@@ -119,6 +122,41 @@ class LocalDatabase:
         return URL.create("mysql+pymysql", username="pharmacy_app",
                           password=self.credentials["app"], host="127.0.0.1",
                           port=self.port, database="pharmacy", query={"charset": "utf8mb4"})
+
+    @contextmanager
+    def client_defaults(self):
+        with TemporaryDirectory(dir=self.home) as directory:
+            options = Path(directory) / "mysql-client.ini"
+            options.write_text(
+                "[client]\n"
+                "host=127.0.0.1\n"
+                f"port={self.port}\n"
+                "user=pharmacy_app\n"
+                f"password={self.credentials['app']}\n"
+                "default-character-set=utf8mb4\n",
+                encoding="ascii",
+            )
+            yield f"--defaults-file={options}"
+
+    def dump(self, destination):
+        with self.client_defaults() as options:
+            subprocess.run(
+                [str(self.distribution / "bin" / "mysqldump.exe"), options,
+                 "--single-transaction", "--no-tablespaces", "--set-gtid-purged=OFF",
+                 "--column-statistics=0", "pharmacy"],
+                stdout=destination, stderr=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW,
+                check=True, timeout=180,
+            )
+        destination.seek(0)
+
+    def restore(self, source):
+        with self.client_defaults() as options:
+            subprocess.run(
+                [str(self.distribution / "bin" / "mysql.exe"), options, "--skip-named-commands",
+                 "--binary-mode", "--local-infile=0", "pharmacy"],
+                stdin=source, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                creationflags=subprocess.CREATE_NO_WINDOW, check=True, timeout=180,
+            )
 
     def close(self):
         if self.process is None or self.process.poll() is not None:

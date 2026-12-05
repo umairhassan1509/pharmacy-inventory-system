@@ -55,6 +55,8 @@ export default function MedicineLookup({ canFindAlternatives }) {
   }
 
   const byCondition = mode === "condition";
+  const byGeneric = mode === "generic";
+  const queryLabel = byCondition ? "Disease name" : byGeneric ? "Generic name" : "Medicine name";
   return (
     <section className="panel medicine-lookup" aria-labelledby="medicine-lookup-title">
       <h2 id="medicine-lookup-title">Medicine stock lookup</h2>
@@ -63,13 +65,14 @@ export default function MedicineLookup({ canFindAlternatives }) {
           <Field label="Search by">
             <select value={mode} onChange={changeMode} disabled={busy}>
               <option value="medicine">Medicine name</option>
+              <option value="generic">Generic name</option>
               <option value="condition">Disease name</option>
             </select>
           </Field>
         )}
         <div className="lookup-query">
           <Field
-            label={byCondition ? "Disease name" : "Medicine name"}
+            label={queryLabel}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -77,7 +80,7 @@ export default function MedicineLookup({ canFindAlternatives }) {
               setError("");
             }}
             maxLength={byCondition ? 120 : 200}
-            placeholder={byCondition ? "Enter the linked disease name" : "Enter the catalog name, with strength if needed"}
+            placeholder={byCondition ? "Enter the linked disease name" : byGeneric ? "Enter the verified active ingredients" : "Enter the brand or catalog name"}
             required
             disabled={busy}
           />
@@ -93,11 +96,13 @@ export default function MedicineLookup({ canFindAlternatives }) {
             <p>
               {byCondition
                 ? "No usable stock linked to that disease name."
-                : "No exact catalog entry found. Add the requested brand and its verified details to the catalog to look for matches."}
+                : byGeneric
+                  ? "No usable stock matches that recorded generic name."
+                  : "No matching brand in the catalog. If you have the verified active ingredients, select Generic name to look for stock."}
             </p>
-          ) : byCondition ? (
+          ) : byCondition || byGeneric ? (
             <>
-              <p>In-stock medicines linked to {query.trim()}. Confirm suitability with a pharmacist.</p>
+              <p>In-stock medicines linked to {query.trim()}. Confirm the strength, formulation, and suitability with a pharmacist.</p>
               <StockMatches medicines={matches} />
             </>
           ) : (

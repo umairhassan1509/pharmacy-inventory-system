@@ -1,5 +1,7 @@
 import re
-from flask import Blueprint, abort, g, jsonify
+from datetime import date
+from tempfile import TemporaryFile
+from flask import Blueprint, abort, current_app, g, jsonify, send_file
 from .extensions import db, password_hasher
 from .models import Settings, User
 from .pricing import display_amount, hundredths
@@ -31,7 +33,7 @@ def users():
 @roles_required("admin")
 def save_user(user_id=None):
     data = body()
-    # Serialize admin account changes to protect the last active administrator.
+    # Serialize role changes across counters.
     db.session.scalar(db.select(Settings).where(Settings.id == 1).with_for_update())
     user = db.get_or_404(User, user_id) if user_id else User()
     name, email, role = (
@@ -45,20 +47,9 @@ def save_user(user_id=None):
     if type(active) is not bool:
         abort(400, "active must be true or false.")
     if user_id == g.user.id and (not active or role != "admin"):
-        abort(400, "Use another administrator to change your own access.")
-    if (
-        user_id
-        and user.role == "admin"
-        and user.active
-        and (role != "admin" or not active)
-    ):
-        other_admin = db.session.scalar(
-            db.select(User).where(
-                User.role == "admin", User.active.is_(True), User.id != user_id
-            )
-        )
-        if not other_admin:
-            abort(400, "At least one active administrator is required.")
+        abort(400, "The main administrator must remain active.")
+    if role == "admin" and user_id != g.user.id:
+        abort(403, "This installation has one administrator. Choose a staff role.")
     if not user_id or data.get("password"):
         user.password_hash = password_hasher.hash(validate_password(data))
     user.name, user.email, user.role, user.active = name, email, role, active
@@ -90,4 +81,22 @@ def settings():
         near_expiry_days=value.near_expiry_days,
         reorder_days=value.reorder_days,
         discount_percent=display_amount(value.discount_bps),
+        backup_available=callable(current_app.config.get("DESKTOP_BACKUP")),
     )
+
+
+@admin.get("/backups/local")
+@roles_required("admin")
+def local_backup():
+    dump = current_app.config.get("DESKTOP_BACKUP")
+    if not callable(dump):
+        abort(404)
+    backup = TemporaryFile(mode="w+b")
+    try:
+        dump(backup)
+        return send_file(backup, download_name=f"PharmacyInventory-{date.today().isoformat()}.sql",
+                         as_attachment=True, mimetype="application/sql")
+    except Exception:
+        backup.close()
+        current_app.logger.exception("Could not export the desktop database")
+        abort(503, "Backup could not be completed. Try again.")

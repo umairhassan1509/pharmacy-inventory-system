@@ -4,7 +4,7 @@ import sqlite3
 from pathlib import Path
 import click
 from .extensions import db, password_hasher
-from .models import User
+from .models import Settings, User
 
 
 def create_administrator(email, name, password):
@@ -17,6 +17,9 @@ def create_administrator(email, name, password):
         raise click.ClickException("Enter a valid email and name.")
     if not 12 <= len(password) <= 128:
         raise click.ClickException("Password must contain 12 to 128 characters.")
+    db.session.get(Settings, 1, with_for_update=True)
+    if db.session.scalar(db.select(User.id).where(User.role == "admin", User.active.is_(True)).limit(1)) is not None:
+        raise click.ClickException("An active administrator already exists.")
     if db.session.scalar(db.select(User).where(User.email == email)):
         raise click.ClickException("An account with this email already exists.")
     db.session.add(
