@@ -34,6 +34,7 @@ Source: "payload\mysql\README"; DestDir: "{app}\mysql"; Flags: ignoreversion
 [Icons]
 Name: "{group}\Pharmacy Inventory"; Filename: "{app}\PharmacyInventory.exe"
 Name: "{group}\Pharmacy Inventory Demo"; Filename: "{app}\PharmacyInventory.exe"; Parameters: "--demo"
+Name: "{group}\Pharmacy Inventory Recovery"; Filename: "{app}\PharmacyInventory.exe"; Parameters: "--open-recovery"
 Name: "{commondesktop}\Pharmacy Inventory"; Filename: "{app}\PharmacyInventory.exe"
 
 [Run]

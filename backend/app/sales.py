@@ -224,8 +224,16 @@ def invoices():
         page = max(1, int(request.args.get("page", 1)))
     except ValueError:
         abort(400, "Invalid page.")
+    query = " ".join(request.args.get("q", "")[:120].lower().split())
+    stmt = db.select(Invoice).order_by(Invoice.id.desc())
+    if query:
+        number = query.removeprefix("#")
+        match = Invoice.product_search.contains(query, autoescape=True)
+        if number.isascii() and number.isdecimal() and len(number) <= 10:
+            match = db.or_(Invoice.id == int(number), match)
+        stmt = stmt.where(match)
     result = db.paginate(
-        db.select(Invoice).order_by(Invoice.id.desc()),
+        stmt,
         page=page,
         per_page=20,
         error_out=False,
@@ -326,5 +334,9 @@ def checkout():
         "discount_pkr": display_amount(discounts),
         "total_pkr": display_amount(total),
     }
+    invoice.product_search = "\n".join(
+        " ".join(str(item.get(key) or "") for key in ("brand", "name", "strength")).strip()
+        for item in invoice.receipt["items"]
+    ).lower()
     db.session.commit()
     return jsonify(invoice=invoice_response(invoice)), 201

@@ -34,6 +34,7 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
   const [invoice, setInvoice] = useState(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyPage, setHistoryPage] = useState(1);
+  const [historyQuery, setHistoryQuery] = useState("");
   const [historyVersion, setHistoryVersion] = useState(0);
   const [history, setHistory] = useState(null);
   const [historyError, setHistoryError] = useState("");
@@ -49,11 +50,17 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
     let active = true;
     setHistory(null);
     setHistoryError("");
-    api(`/invoices?page=${historyPage}`)
-      .then((result) => { if (active) setHistory(result); })
-      .catch((error) => { if (active) setHistoryError(error.message); });
-    return () => { active = false; };
-  }, [historyOpen, historyPage, historyVersion]);
+    const timeout = window.setTimeout(() => {
+      const params = new URLSearchParams({ page: historyPage, q: historyQuery });
+      api(`/invoices?${params}`)
+        .then((result) => { if (active) setHistory(result); })
+        .catch((error) => { if (active) setHistoryError(error.message); });
+    }, historyQuery ? 250 : 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+    };
+  }, [historyOpen, historyPage, historyVersion, historyQuery]);
 
   async function addProduct(product) {
     if (!product || busy || pending) return;
@@ -257,9 +264,16 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
       <section className="panel checkout-panel">
         <details onToggle={(event) => setHistoryOpen(event.currentTarget.open)}>
           <summary>Saved receipts</summary>
+          {historyOpen && (
+            <Field label="Search saved receipts" placeholder="Receipt number or product name"
+              value={historyQuery} maxLength={120} onChange={(event) => {
+                setHistoryQuery(event.target.value);
+                setHistoryPage(1);
+              }} />
+          )}
           <ErrorMessage error={historyError} />
           {historyOpen && !history && !historyError && <p role="status">Loading receipts…</p>}
-          {history?.invoices.length === 0 && <p className="muted">No receipts recorded.</p>}
+          {history?.invoices.length === 0 && <p className="muted">{historyQuery.trim() ? "No matching receipts." : "No receipts recorded."}</p>}
           {history?.invoices.map((row) => (
             <button className="text-button receipt-link" key={row.number} type="button"
               disabled={receiptLoading} onClick={() => reprint(row.number)}>{recentLabel(row)}</button>

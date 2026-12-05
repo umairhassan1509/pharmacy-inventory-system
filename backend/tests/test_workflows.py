@@ -139,6 +139,20 @@ def test_csrf_login_hash_and_logout(app, client):
     assert client.get("/api/users").status_code == 403
 
 
+def test_only_main_admin_and_default_expiry_window(client):
+    headers = login(client)
+    assert client.get("/api/settings").json["near_expiry_days"] == 7
+    response = client.post("/api/users", headers=headers, json={
+        "name": "Second admin", "email": "second@example.test", "role": "admin",
+        "password": "Temporary test password!",
+    })
+    assert response.status_code == 403
+    med = medicine(client, headers)
+    for offset in (7, 8):
+        receipt(client, headers, med, offset=offset, number=str(offset))
+    assert client.get("/api/dashboard").json["near_expiry_count"] == 1
+
+
 @pytest.mark.parametrize(
     "role,path,method",
     [
@@ -533,6 +547,9 @@ def test_checkout_saves_one_receipt_and_replays_without_deducting_stock_twice(ap
     assert client.post("/api/invoices", headers=headers, json=payload).status_code == 409
     assert client.get(f"/api/invoices/{invoice['number']}").json["invoice"] == invoice
     assert client.get("/api/invoices").json["invoices"][0]["number"] == invoice["number"]
+    for query in ("second+product", f"%23{invoice['number']}"):
+        assert client.get(f"/api/invoices?q={query}").json["invoices"][0]["number"] == invoice["number"]
+    assert client.get("/api/invoices?q=unknown").json["invoices"] == []
     assert {row["invoice_number"] for row in client.get("/api/reports?kind=sales").json["rows"]} == {invoice["number"]}
     inventory_client = app.test_client()
     inventory_headers = login(inventory_client, "inventory")
