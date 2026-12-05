@@ -16,6 +16,7 @@ export default function RecordForm({
   medicines,
   batches,
   canEditLookup = false,
+  prescriptionOnly = false,
   onSaved,
   onClose,
 }) {
@@ -102,7 +103,10 @@ export default function RecordForm({
       values.prescription = readPrescription(form);
       for (const name of Object.keys(values.prescription)) delete values[name];
     }
-    if (type === "sale") values.expected_pricing = pricing;
+    if (type === "sale") {
+      delete values.medicine_id;
+      values.expected_pricing = pricing;
+    }
     if (type === "user") values.active = values.active === "true";
     const paths = {
       medicine: `/medicines${record ? `/${record.id}` : ""}`,
@@ -318,6 +322,13 @@ export default function RecordForm({
       )}
       {type === "sale" && (
         <>
+          {prescriptionOnly && (
+            <p className="form-help">
+              {medicines.length
+                ? "Save the dispensing record with the customer details and deduct the quantity from the selected batch."
+                : "An administrator must mark a product for the prescription register in Medicines before you can record it here."}
+            </p>
+          )}
           {selectMedicine}
           <div className="fefo-hint">
             {suggestion

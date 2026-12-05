@@ -130,9 +130,9 @@ def open_window(app, home, *, demo=False, preload=False):
         webview.settings["ALLOW_FILE_URLS"] = False
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
         title = {
-            "Demo": "Pharmacy Inventory — Demo",
-            "Recovery": "Pharmacy Inventory — Recovered backup",
-        }.get(home.name, "Pharmacy Inventory")
+            "Demo": "Demo mode",
+            "Recovery": "Recovered backup",
+        }.get(home.name, "")
         webview.create_window(title, f"http://127.0.0.1:{server.effective_port}",
                               width=1200, height=800, min_size=(550, 480))
         webview.start(gui="edgechromium", private_mode=False, storage_path=str(home / "webview"))
