@@ -12,6 +12,7 @@ export default function Auth({ onLogin, sessionError }) {
     setError("");
     const values = Object.fromEntries(new FormData(e.currentTarget));
     try {
+      await api("/auth/session");
       const result = await api("/auth/login", { method: "POST", body: values });
       onLogin(result.user);
     } catch (e) {

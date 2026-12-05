@@ -120,8 +120,23 @@ def test_csrf_login_hash_and_logout(app, client):
     headers = login(client)
     with app.app_context():
         assert db.session.get(User, 1).password_hash.startswith("$argon2id$")
-    assert client.post("/api/auth/logout", headers=headers).status_code == 200
+    logout = client.post("/api/auth/logout", headers=headers)
+    assert logout.status_code == 200
     assert client.get("/api/medicines").status_code == 401
+    staff_credentials = {
+        "email": "inventory@test.local",
+        "password": "Test password 123!",
+    }
+    assert client.post("/api/auth/login", json=staff_credentials, headers=headers).status_code == 400
+    staff_login = client.post(
+        "/api/auth/login",
+        json=staff_credentials,
+        headers={"X-CSRFToken": logout.json["csrf_token"]},
+    )
+    assert staff_login.status_code == 200
+    assert staff_login.json["user"]["role"] == "inventory"
+    assert client.get("/api/medicines").status_code == 200
+    assert client.get("/api/users").status_code == 403
 
 
 @pytest.mark.parametrize(

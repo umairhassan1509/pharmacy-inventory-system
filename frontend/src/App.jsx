@@ -70,17 +70,23 @@ export default function App() {
   const [refresh, setRefresh] = useState(0),
     [receiptVersion, setReceiptVersion] = useState(0),
     [loading, setLoading] = useState(false);
+  function returnToSignIn() {
+    setUser(null);
+    setPage("dashboard");
+    setModal(null);
+    setReceiving(false);
+    setMobile(false);
+    setNotice("");
+    setError("");
+    setData(null);
+  }
   useEffect(() => {
     api("/auth/session")
       .then((r) => setUser(r.user))
       .catch((e) => setError(e.message))
       .finally(() => setInitial(false));
-    const expired = () => {
-      setUser(null);
-      setPage("dashboard");
-    };
-    window.addEventListener("session-expired", expired);
-    return () => window.removeEventListener("session-expired", expired);
+    window.addEventListener("session-expired", returnToSignIn);
+    return () => window.removeEventListener("session-expired", returnToSignIn);
   }, []);
   useEffect(() => {
     if (!user) return;
@@ -151,8 +157,7 @@ export default function App() {
   async function logout() {
     try {
       await api("/auth/logout", { method: "POST" });
-      setUser(null);
-      setPage("dashboard");
+      returnToSignIn();
     } catch (e) {
       setError(e.message);
     }

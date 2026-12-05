@@ -47,4 +47,4 @@ def logout():
     g.user.session_version += 1
     db.session.commit()
     session.clear()
-    return jsonify(message="Signed out.")
+    return jsonify(message="Signed out.", csrf_token=generate_csrf())
