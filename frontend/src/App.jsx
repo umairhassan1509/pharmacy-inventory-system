@@ -37,15 +37,6 @@ const navigation = [
   ["reports", "Reports", ChartNoAxesCombined],
   ["users", "Team access", Users],
 ];
-const titles = {
-  medicines: "Medicines and products",
-  prescriptions: "Prescription sales register",
-  batches: "Batches & expiry",
-  sales: "A sale with stock in sight.",
-  history: "A record of every change.",
-  reports: "See the whole picture.",
-  users: "The people behind the care.",
-};
 export default function App() {
   const [user, setUser] = useState(null),
     [initial, setInitial] = useState(true),
@@ -195,6 +186,7 @@ export default function App() {
       />
     );
   const groups = page === "medicines" ? catalogGroups(medicines, query) : [];
+  const prescriptionMedicines = medicines.filter((medicine) => medicine.prescription_register);
   const filteredBatches = batches.filter(
     (b) =>
       (!status || b.status === status) &&
@@ -272,7 +264,7 @@ export default function App() {
           aria-label="Close navigation"
         />
       )}
-      <div className="workspace">
+      <div className={page === "dashboard" ? "workspace overview-workspace" : "workspace"}>
         <header className="topbar">
           <button
             className="mobile-toggle icon-button"
@@ -298,7 +290,27 @@ export default function App() {
                 )}
               </div>
             )}
-
+            {page === "medicines" && canReceive && (
+              <button className="button" onClick={() => setModal({ type: "medicine" })}>
+                <Plus size={17} /> Add product
+              </button>
+            )}
+            {page === "batches" && canReceive && !receiving && (
+              <button className="button" onClick={openReceiving} disabled={!data}>
+                <Plus size={17} /> Receive stock
+              </button>
+            )}
+            {page === "prescriptions" && canSell && (
+              <button className="button" disabled={!data}
+                onClick={() => setModal({ type: "sale", prescriptionOnly: true })}>
+                <Plus size={17} /> Record prescription
+              </button>
+            )}
+            {page === "users" && (
+              <button className="button" onClick={() => setModal({ type: "user" })}>
+                <Plus size={17} /> Add team member
+              </button>
+            )}
             <span className="today">
               {new Date().toLocaleDateString(undefined, {
                 day: "numeric",
@@ -321,44 +333,8 @@ export default function App() {
         </header>
         <main
           className={page === "dashboard" ? "main-content overview-content" : "main-content"}
-          aria-label={page === "dashboard" ? "Overview" : undefined}
+          aria-label={navigation.find(([id]) => id === page)?.[1]}
         >
-          {page !== "dashboard" && (
-            <header className="page-heading">
-              <div>
-                <p className="eyebrow">PHARMACY INVENTORY</p>
-                <h1>{titles[page]}</h1>
-              </div>
-              {page === "medicines" && canReceive && (
-                <button
-                  className="button"
-                  onClick={() => setModal({ type: "medicine" })}
-                >
-                  <Plus size={17} />
-                  Add product
-                </button>
-              )}
-              {page === "batches" && canReceive && !receiving && (
-                <button
-                  className="button"
-                  onClick={openReceiving}
-                  disabled={!data}
-                >
-                  <Plus size={17} />
-                  Receive stock
-                </button>
-              )}
-              {page === "users" && (
-                <button
-                  className="button"
-                  onClick={() => setModal({ type: "user" })}
-                >
-                  <Plus size={17} />
-                  Add team member
-                </button>
-              )}
-            </header>
-          )}
           <ErrorMessage error={error} />
           {notice && (
             <div className="success" role="status">
@@ -511,16 +487,11 @@ export default function App() {
               onSingleSale={() => setModal({ type: "sale" })}
             />
           )}
-          {page === "prescriptions" && canSell && <PrescriptionRegister refresh={refresh} />}
+          {page === "prescriptions" && canSell && <PrescriptionRegister key={refresh} />}
           {page === "history" && (
             <section className="panel">
               <header className="panel-header">
-                <div>
-                  <h3>Stock movement history</h3>
-                  <p>
-                    Receipts, sales and adjustments with their staff record.
-                  </p>
-                </div>
+                <h3>Stock movement history</h3>
               </header>
               <Table
                 columns={[
@@ -677,7 +648,7 @@ export default function App() {
           title={
             {
               medicine: modal.record ? "Edit product" : modal.brand ? "Add variant" : "Add product",
-              sale: "Record sale",
+              sale: modal.prescriptionOnly ? "Record prescription" : "Record sale",
               adjust: "Adjust stock",
               user: modal.record ? "Manage team member" : "Add team member",
               settings: "Settings",
@@ -688,7 +659,7 @@ export default function App() {
           <RecordForm
             {...modal}
             canEditLookup={user.role === "admin"}
-            medicines={medicines}
+            medicines={modal.prescriptionOnly ? prescriptionMedicines : medicines}
             batches={batches}
             onSaved={saved}
             onClose={() => setModal(null)}

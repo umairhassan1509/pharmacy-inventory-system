@@ -38,8 +38,8 @@ def dashboard():
         near_expiry_count=sum(b["status"] == "near_expiry" for b in batches),
         expired_count=sum(b["status"] == "expired" for b in batches),
         sold_today=int(sold),
-        alerts=alerts[:8],
-        low_stock=[m for m in medicines if m["low_stock"]][:8],
+        alerts=alerts,
+        low_stock=[m for m in medicines if m["low_stock"]],
     )
 
 

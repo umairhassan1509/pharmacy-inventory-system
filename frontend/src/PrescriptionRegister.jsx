@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import { ErrorMessage, Table } from "./components/UI";
 
-export default function PrescriptionRegister({ refresh }) {
+export default function PrescriptionRegister() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [page, setPage] = useState(1);
@@ -15,7 +15,7 @@ export default function PrescriptionRegister({ refresh }) {
       .then((value) => { if (active) setResult(value); })
       .catch((error) => { if (active) setError(error.message); });
     return () => { active = false; };
-  }, [page, refresh]);
+  }, [page]);
 
   return (
     <section className="panel" aria-label="Prescription sales register">
