@@ -8,12 +8,14 @@ npm --prefix frontend run build
 python -m pip install -r backend/requirements.txt -r desktop/requirements.txt
 $frontendAssets = (Resolve-Path 'frontend/dist').Path
 $migrations = (Resolve-Path 'backend/migrations').Path
+$registryData = (Resolve-Path 'backend/app/data').Path
 $appIcon = (Resolve-Path 'desktop/pharmacy.ico').Path
 $freeze = @(
   '--noconfirm', '--onedir', '--windowed', '--name', 'PharmacyInventory',
   '--icon', $appIcon, '--paths', 'backend', '--collect-data', 'webview', '--hidden-import', 'pymysql',
   '--hidden-import', 'sqlalchemy.dialects.mysql.pymysql', '--hidden-import', 'logging.config',
   '--add-data', "$frontendAssets;frontend/dist", '--add-data', "$migrations;backend/migrations",
+  '--add-data', "$registryData;app/data",
   '--distpath', 'desktop/build', '--workpath', 'desktop/build/work',
   '--specpath', 'desktop/build', 'desktop/launcher.py'
 )

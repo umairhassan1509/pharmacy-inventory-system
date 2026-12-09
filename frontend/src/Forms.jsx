@@ -16,6 +16,7 @@ export default function RecordForm({
   category,
   medicines,
   batches,
+  referenceProduct,
   canEditLookup = false,
   prescriptionOnly = false,
   onSaved,
@@ -176,12 +177,15 @@ export default function RecordForm({
     <form className={type === "receive" ? "record-form receiving-form" : "record-form"} onSubmit={submit}>
       {type === "medicine" && (
         <>
+          {referenceProduct && <p className="form-help">
+            DRAP {referenceProduct.registration} · {referenceProduct.holder}. Enter the strength, pack and barcode from the product label.
+          </p>}
           <Field
             label="Medicine name / product variant"
             name="name"
             required
             maxLength={120}
-            defaultValue={record?.name}
+            defaultValue={record?.name ?? referenceProduct?.name}
           />
           <div className="form-grid">
             <Field label="Brand / product family">
@@ -263,7 +267,7 @@ export default function RecordForm({
                 label="Generic name / active ingredients"
                 name="generic_name"
                 maxLength={160}
-                defaultValue={record?.generic_name ?? ""}
+                defaultValue={record?.generic_name ?? (referenceProduct?.composition.length <= 160 ? referenceProduct.composition : "")}
               />
               <div className="form-grid">
                 <Field label="Dosage form" name="dosage_form" maxLength={80} defaultValue={record?.dosage_form ?? ""} />

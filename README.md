@@ -169,22 +169,12 @@ Windows expiry reminders check at 9 a.m. and when the Windows user signs in. The
 
 Use **Settings → Download database backup** as administrator. Keep the SQL backup somewhere private. To restore and inspect a backup, open **Pharmacy Inventory Recovery** in the Start menu and select the downloaded SQL backup on its first launch. Sign in using an account from that backup. Recovery runs in its own database and leaves the working inventory intact. Subsequent launches open the saved recovery profile.
 
-### Test checkout with the demo catalog
+### Pakistan medicine catalog
 
-Leave **Open Pharmacy Inventory and load 1,000 demo medicines** checked when finishing setup. The installer loads the regular app's empty catalog or expands the earlier starter test catalog. On a new installation, complete the administrator setup first. The records appear in **Medicines** after you sign in. Other catalogs and existing expiry settings are preserved. Saved sales and receipts keep their original pricing.
+Open **Medicines → Pakistan medicine catalog** to browse 25,188 historical product entries from the DRAP workbook covering April 2018 to June 2023. Search by registered product name, ingredient, registration holder or registration number. The catalog ships with the application and is available offline. See [data provenance](backend/app/data/README.md).
 
-The demo contains 1,000 medicine records and one shampoo. Four medicines use the verified pack codes below, one medicine is an out-of-stock lookup example, and 995 are generated medicine records with test-only codes from `DEMO-MED-0001` through `DEMO-MED-0995`. The generated items have sample batches, prices, and stock levels.
+Select **Add product** to open an inventory entry prefilled with the registered name and, for administrators, available composition. Verify the current registration, strength, units, barcode and local price against the physical pack before receiving stock. Catalog results carry no automatic inventory quantities, batch dates or sale prices.
 
-Open **Pharmacy Inventory Demo** from the Windows Start menu. Create a demo administrator on the first launch. The app fills the demo catalog once and keeps the database and login separate under `%LOCALAPPDATA%/PharmacyInventory/Demo`. Prices, batch dates, and quantities are sample values. A demo medicine with no stock is available for testing generic lookup.
-
-| Exact pack | Test barcode | Pack reference |
-| --- | --- | --- |
-| Panadol 500 mg, 200 tablets | `08964001549222` | [DRAP Registered Drugs Index](https://eapp.dra.gov.pk/WebProductIndex.php), registration 101138 |
-| Panadol Extra 500 mg / 65 mg, 100 tablets | `08964001549246` | DRAP registration 101141 |
-| Ponstan Forte 500 mg, 2 tablets | `08964004390319` | DRAP registration 006978 |
-| Qusel 25 mg, 30 tablets | `08961100971572` | DRAP registration 037684 |
-| Dove Dryness Care Shampoo, 360 mL (Pakistan retail listings) | `8961014264524` | [My Vitamin Store](https://www.myvitaminstore.pk/products/dove-dryness-bio-protein-care-shampoo-360ml), [NayaBazar](https://nayabazar.pk/product/dove-dryness-care-shampoo-for-dry-rough-hair-360-ml-S4ldvwd0a6aY6Thl6t6QoeCyT5SliB) |
-
-In **Record sales**, scan or enter the Panadol, Ponstan Forte and Qusel codes, pressing Enter after each entry. Complete the demo prescription register fields for Qusel with sample patient and prescriber details. Select **Complete sale**, then **Print receipt**. One pack of each totals PKR 550.00 for a customer or PKR 440.00 for a shopkeeper. A scanner can also send the 13-digit form of a 14-digit GTIN that starts with zero. In **Medicines**, look up `Demo Paracetamol Tablets` by medicine name or `Fever` by disease name. In **Overview**, select **Expiry watch** or **Low stock** to open the matching list.
+The upgrade archives previously generated sample products and batches in operational views. Past receipts and stock movement records remain readable.
 
 To build from source on Windows x64 with Python 3.12, Node.js 22, Inno Setup 6, and internet access, run ./desktop/build.ps1 in PowerShell. The installer is written to desktop/release/PharmacyInventorySetup.exe. Internet access is used to assemble the installer on the build machine. The installer carries the files needed on the pharmacy PC.

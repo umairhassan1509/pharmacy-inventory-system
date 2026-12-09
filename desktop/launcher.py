@@ -23,11 +23,10 @@ import webview
 
 from app import create_app
 from app.cli import create_administrator
-from app.demo import seed_demo_catalog
 from app.extensions import db
 from app.models import Batch, Invoice, Medicine, Settings, User
 from database import LocalDatabase
-from expiry_alerts import due_batch_count, schedule_expiry_check, show_expiry_notice
+from expiry_alerts import schedule_expiry_check, show_expiry_notice
 
 
 class InstanceRunning(RuntimeError):
@@ -56,13 +55,13 @@ def only_instance(home):
             msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def setup_admin(app, *, demo=False):
+def setup_admin(app):
     with app.app_context():
         if db.session.scalar(db.select(User.id).limit(1)) is not None:
             return True
     root = tk.Tk()
     root.withdraw()
-    title = "Create the demo administrator" if demo else "Create the pharmacy administrator"
+    title = "Create the pharmacy administrator"
     try:
         fields = (("name", "Full name", ""), ("email", "Email address", ""),
                   ("password", "Password (at least 12 characters)", "*"))
@@ -108,23 +107,13 @@ def make_app(database, bundle, *, migrate_schema=True):
     return app
 
 
-def seed_startup_catalog(app, *, demo):
-    with app.app_context():
-        admin_id = db.session.scalar(
-            db.select(User.id).where(User.role == "admin").order_by(User.id).limit(1)
-        )
-        seed_demo_catalog(admin_id, separate_profile=demo)
-
-
 def hide_title_bar_icon(window):
     window.native.ShowIcon = False
 
 
-def open_window(app, home, *, demo=False, preload=False):
-    if not setup_admin(app, demo=demo):
+def open_window(app, home):
+    if not setup_admin(app):
         return
-    if demo or preload:
-        seed_startup_catalog(app, demo=demo)
     if home.name == "Data":
         Thread(target=schedule_expiry_check, args=(home,), daemon=True).start()
     server = create_server(app, host="127.0.0.1", port=0, threads=4, asyncore_loop_timeout=1)
@@ -135,7 +124,7 @@ def open_window(app, home, *, demo=False, preload=False):
         webview.settings["ALLOW_FILE_URLS"] = False
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
         title = {
-            "Demo": "Demo mode",
+            "Demo": "Trial history",
             "Recovery": "Recovered backup",
         }.get(home.name, "")
         window = webview.create_window(
@@ -237,14 +226,7 @@ def verify_install(app):
 
             existing.password_hash = password_hasher.hash(password)
             db.session.commit()
-        settings = db.session.get(Settings, 1)
-        original_rules = (settings.near_expiry_days, settings.discount_bps)
 
-    seed_startup_catalog(app, demo=False)
-    seed_startup_catalog(app, demo=False)
-    with app.app_context():
-        settings = db.session.get(Settings, 1)
-        assert (settings.near_expiry_days, settings.discount_bps) == original_rules
     session = client.get("/api/auth/session", base_url=base_url)
     csrf = session.json["csrf_token"]
     login = client.post("/api/auth/login", base_url=base_url,
@@ -252,38 +234,15 @@ def verify_install(app):
     assert login.status_code == 200
     headers = {"X-CSRFToken": login.json["csrf_token"]}
     medicines = client.get("/api/medicines", base_url=base_url).json["medicines"]
-    assert due_batch_count(app, date.today())[0] > 0
-    sample = [item for item in medicines if item["category"].startswith("Test stock · ")]
-    assert len(sample) == 1001
-    assert sum(item["category"] == "Test stock · Medicine" for item in sample) == 1000
-    assert any(item["barcode"] == "DEMO-MED-0995" and item["usable_stock"] > 0 for item in sample)
-    panadol = next(item for item in medicines if item["barcode"] == "08964001549222")
-    batch = client.get(f"/api/fefo/{panadol['id']}", base_url=base_url).json["batch"]
-    assert batch["number"] in {"DEMO-EXPIRING", "DEMO-FRESH"}
+    assert all(not item["name"].lower().startswith("demo ") for item in medicines)
+    catalog = client.get("/api/medicine-registry", base_url=base_url)
+    assert catalog.status_code == 200 and catalog.json["total"] == 25188
+    assert len(catalog.json["products"]) == 25
     medicine_name = "Desktop verification medicine"
     previous = next((item for item in medicines if item["name"] == medicine_name), None)
     if previous:
         assert previous["usable_stock"] == 5
         return
-    checkout_codes = {"08964001549222", "08964001549246", "8961014264524"}
-    items = []
-    for product in medicines:
-        if product["barcode"] in checkout_codes:
-            quote = client.get(f"/api/fefo/{product['id']}", base_url=base_url).json
-            items.append({"batch_id": quote["batch"]["id"], "quantity": 1,
-                          "expected_pricing": quote["pricing"]})
-    assert len(items) == 3
-    checkout = client.post("/api/invoices", base_url=base_url, headers=headers,
-                           json={"items": items, "request_key": str(uuid4())})
-    assert checkout.status_code == 201
-    invoice = checkout.json["invoice"]
-    assert len(invoice["items"]) == 3 and invoice["total_pkr"] == "1000.00"
-    assert invoice["buyer_type"] == "customer" and invoice["discount_pkr"] == "0.00"
-    saved = client.get(f"/api/invoices/{invoice['number']}", base_url=base_url)
-    assert saved.json["invoice"] == invoice
-    search = client.get("/api/invoices?q=panadol", base_url=base_url).json["invoices"]
-    assert invoice["number"] in {row["number"] for row in search}
-
     medicine = client.post("/api/medicines", base_url=base_url, headers=headers,
                            json={"name": medicine_name, "strength": "500 mg",
                                  "category": "Test", "minimum_stock": 10, "unit_price": "100"})
@@ -297,12 +256,23 @@ def verify_install(app):
         "request_key": str(uuid4()),
     })
     assert receipt.status_code == 201
-    batch = client.get(f"/api/fefo/{medicine.json['id']}", base_url=base_url).json["batch"]
+    quote = client.get(f"/api/fefo/{medicine.json['id']}", base_url=base_url).json
+    batch = quote["batch"]
     assert batch["manufacturing_date"] == (date.today() - timedelta(days=30)).isoformat()
     history = client.get("/api/movements", base_url=base_url).json
     assert history["movements"][0]["tax_category"] == "EXEMPT"
+    checkout = client.post("/api/invoices", base_url=base_url, headers=headers, json={
+        "items": [{"batch_id": batch["id"], "quantity": 5, "expected_pricing": quote["pricing"]}],
+        "request_key": str(uuid4()),
+    })
+    assert checkout.status_code == 201, checkout.json
+    invoice = checkout.json["invoice"]
+    assert invoice["buyer_type"] == "customer" and invoice["total_pkr"] == "500.00"
+    saved = client.get(f"/api/invoices/{invoice['number']}", base_url=base_url)
+    assert saved.json["invoice"] == invoice
+
     sale = client.post("/api/sales", base_url=base_url, headers=headers, json={
-        "batch_id": receipt.json["id"], "quantity": 15, "request_key": str(uuid4()),
+        "batch_id": receipt.json["id"], "quantity": 10, "request_key": str(uuid4()),
     })
     assert sale.status_code == 201
     report = client.get("/api/reports?kind=stock&format=csv", base_url=base_url)
@@ -312,7 +282,6 @@ def verify_install(app):
 def main():
     verify = sys.argv[1:] == ["--verify-install"]
     demo = sys.argv[1:] == ["--demo"]
-    preload = sys.argv[1:] == ["--load-test-records"]
     check_expiry = sys.argv[1:] == ["--check-expiry"]
     recover = sys.argv[1:] == ["--open-recovery"]
     profile = "Verification" if verify else "Demo" if demo else "Data"
@@ -332,8 +301,6 @@ def main():
             return 0
         with only_instance(home), LocalDatabase(distribution, home) as database:
             app = make_app(database, bundle)
-            app.config["DESKTOP_DEMO"] = demo
-            app.config["DESKTOP_TEST_RECORDS"] = preload or verify
             if verify:
                 verify_install(app)
                 marker = home / "backup-verified"
@@ -344,7 +311,7 @@ def main():
                 port_file = home / "active-mysql-port"
                 port_file.write_text(str(database.port), encoding="ascii")
                 try:
-                    open_window(app, home, demo=demo, preload=preload)
+                    open_window(app, home)
                 finally:
                     port_file.unlink(missing_ok=True)
         return 0

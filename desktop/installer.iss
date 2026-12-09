@@ -33,12 +33,14 @@ Source: "payload\mysql\README"; DestDir: "{app}\mysql"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Pharmacy Inventory"; Filename: "{app}\PharmacyInventory.exe"
-Name: "{group}\Pharmacy Inventory Demo"; Filename: "{app}\PharmacyInventory.exe"; Parameters: "--demo"
 Name: "{group}\Pharmacy Inventory Recovery"; Filename: "{app}\PharmacyInventory.exe"; Parameters: "--open-recovery"
 Name: "{commondesktop}\Pharmacy Inventory"; Filename: "{app}\PharmacyInventory.exe"
 
+[InstallDelete]
+Type: files; Name: "{group}\Pharmacy Inventory Demo.lnk"
+
 [Run]
-Filename: "{app}\PharmacyInventory.exe"; Parameters: "--load-test-records"; Description: "Open Pharmacy Inventory and load 1,000 demo medicines"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\PharmacyInventory.exe"; Description: "Open Pharmacy Inventory"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
 const

@@ -31,10 +31,11 @@ def create_app(test_config=None):
     from .auth import auth
     from .admin import admin
     from .inventory import inventory
+    from .registry import registry
     from .reports import reports
     from .sales import sales
 
-    for blueprint in (auth, admin, inventory, reports, sales):
+    for blueprint in (auth, admin, inventory, registry, reports, sales):
         app.register_blueprint(blueprint)
     from .cli import register_commands
 

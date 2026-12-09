@@ -1558,3 +1558,20 @@ td small,
     break-inside: avoid;
   }
 }
+
+.registry-panel {
+  margin-bottom: 0.85rem;
+}
+.registry-panel > summary {
+  padding: 0.75rem 0.9rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.registry-panel > .form-help,
+.registry-panel > .error {
+  margin: 0.25rem 0.9rem 0.7rem;
+}
+.registry-panel .table-toolbar .field {
+  flex: 1;
+}

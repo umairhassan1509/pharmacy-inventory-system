@@ -125,7 +125,7 @@ def record_line(data, batch_id, quantity, key, *, buyer_type, rate, invoice=None
     medicine = db.session.scalar(
         db.select(Medicine)
         .join(Batch, Batch.medicine_id == Medicine.id)
-        .where(Batch.id == batch_id)
+        .where(Batch.id == batch_id, Batch.archived.is_(False), Medicine.archived.is_(False))
         .with_for_update()
     )
     if medicine is None:

@@ -42,6 +42,7 @@ class Medicine(db.Model):
     route = db.Column(db.String(80))
     release_type = db.Column(db.String(80))
     conditions = db.Column(db.JSON(none_as_null=True))
+    archived = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     __table_args__ = (db.CheckConstraint("minimum_stock >= 0"),)
 
 
@@ -55,6 +56,7 @@ class Batch(db.Model):
     purchase_date = db.Column(db.Date, nullable=False)
     manufacturing_date = db.Column(db.Date)
     expiry_date = db.Column(db.Date, nullable=False, index=True)
+    archived = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     medicine = db.relationship(Medicine)
     __table_args__ = (
         db.UniqueConstraint("medicine_id", "number"),

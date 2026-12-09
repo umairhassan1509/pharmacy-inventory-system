@@ -38,13 +38,13 @@ def batch_dict(batch):
 def medicine_stock():
     usable = (
         db.select(Batch.medicine_id, func.sum(Batch.quantity).label("usable"))
-        .where(Batch.expiry_date >= date.today())
+        .where(Batch.expiry_date >= date.today(), Batch.archived.is_(False))
         .group_by(Batch.medicine_id)
         .subquery()
     )
-    return db.select(Medicine, func.coalesce(usable.c.usable, 0)).outerjoin(
-        usable, usable.c.medicine_id == Medicine.id
-    )
+    return (db.select(Medicine, func.coalesce(usable.c.usable, 0))
+            .outerjoin(usable, usable.c.medicine_id == Medicine.id)
+            .where(Medicine.archived.is_(False)))
 
 
 def medicine_rows(query="", *, include_lookup=False):
@@ -52,7 +52,7 @@ def medicine_rows(query="", *, include_lookup=False):
     sold = (
         db.select(Batch.medicine_id, func.sum(Sale.quantity).label("sold"))
         .join(Sale, Sale.batch_id == Batch.id)
-        .where(Sale.created_at >= since)
+        .where(Sale.created_at >= since, Batch.archived.is_(False))
         .group_by(Batch.medicine_id)
         .subquery()
     )

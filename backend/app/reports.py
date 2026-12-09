@@ -4,7 +4,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from flask import Blueprint, Response, abort, g, jsonify, request
 from sqlalchemy.orm import joinedload
 from .extensions import db
-from .models import Batch, Invoice, Movement, Sale
+from .models import Batch, Invoice, Medicine, Movement, Sale
 from .pricing import display_amount, sale_amounts
 from .security import roles_required
 from .services import batch_dict, medicine_rows
@@ -21,7 +21,8 @@ def dashboard():
         for b in db.session.scalars(
             db.select(Batch)
             .options(joinedload(Batch.medicine))
-            .where(Batch.quantity > 0)
+            .join(Batch.medicine)
+            .where(Batch.quantity > 0, Batch.archived.is_(False), Medicine.archived.is_(False))
             .order_by(Batch.expiry_date)
         )
     ]
@@ -30,12 +31,13 @@ def dashboard():
     today_start = local_midnight_utc(today)
     tomorrow_start = local_midnight_utc(today + timedelta(days=1))
     sold = db.session.scalar(
-        db.select(db.func.coalesce(db.func.sum(Sale.quantity), 0)).where(
-            Sale.created_at >= today_start, Sale.created_at < tomorrow_start
-        )
+        active_sales(db.select(db.func.coalesce(db.func.sum(Sale.quantity), 0)))
+        .where(Sale.created_at >= today_start, Sale.created_at < tomorrow_start)
     )
     recent_movements = db.session.scalars(
         db.select(Movement)
+        .join(Movement.batch).join(Batch.medicine)
+        .where(Batch.archived.is_(False), Medicine.archived.is_(False))
         .options(joinedload(Movement.batch).joinedload(Batch.medicine))
         .order_by(Movement.id.desc())
         .limit(4)
@@ -70,6 +72,11 @@ def local_midnight_utc(day):
     return datetime.combine(day, time.min).astimezone(timezone.utc).replace(tzinfo=None)
 
 
+def active_sales(statement):
+    return (statement.join(Sale.batch).join(Batch.medicine)
+            .where(Batch.archived.is_(False), Medicine.archived.is_(False)))
+
+
 def sales_summary(today):
     days = [today - timedelta(days=ago) for ago in range(6, -1, -1)]
     boundaries = [local_midnight_utc(day) for day in days]
@@ -80,13 +87,14 @@ def sales_summary(today):
         else_=6,
     )
     net_by_day = dict(db.session.execute(
-        db.select(slot, db.func.coalesce(db.func.sum(Sale.total_minor), 0))
+        active_sales(db.select(slot, db.func.coalesce(db.func.sum(Sale.total_minor), 0)))
         .where(Sale.created_at >= boundaries[0], Sale.created_at < tomorrow)
         .group_by(slot)
     ).all())
     bills = db.session.scalar(
         db.select(db.func.count(Invoice.id)).where(
-            Invoice.created_at >= boundaries[-1], Invoice.created_at < tomorrow
+            Invoice.created_at >= boundaries[-1], Invoice.created_at < tomorrow,
+            Invoice.id.in_(active_sales(db.select(Sale.invoice_id))),
         )
     )
     return {
@@ -148,6 +156,8 @@ def report():
             batch_dict(b)
             for b in db.session.scalars(
                 db.select(Batch)
+                .join(Batch.medicine)
+                .where(Batch.archived.is_(False), Medicine.archived.is_(False))
                 .options(joinedload(Batch.medicine))
                 .order_by(Batch.expiry_date)
             )
