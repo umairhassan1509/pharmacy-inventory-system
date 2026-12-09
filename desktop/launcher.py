@@ -214,6 +214,8 @@ def verify_install(app):
     base_url = "http://127.0.0.1"
     assert client.get("/api/health", base_url=base_url).json == {"status": "ok"}
     assert b'<div id="root">' in client.get("/", base_url=base_url).data
+    logo = client.get("/pharmacy-logo.webp", base_url=base_url)
+    assert logo.status_code == 200 and logo.mimetype == "image/webp"
     email = "desktop-verification@example.test"
     password = secrets.token_urlsafe(24)
     with app.app_context():
@@ -266,6 +268,7 @@ def verify_install(app):
     assert checkout.status_code == 201
     invoice = checkout.json["invoice"]
     assert len(invoice["items"]) == 3 and invoice["total_pkr"] == "1000.00"
+    assert invoice["buyer_type"] == "customer" and invoice["discount_pkr"] == "0.00"
     saved = client.get(f"/api/invoices/{invoice['number']}", base_url=base_url)
     assert saved.json["invoice"] == invoice
     search = client.get("/api/invoices?q=panadol", base_url=base_url).json["invoices"]

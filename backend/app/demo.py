@@ -69,7 +69,6 @@ def seed_demo_catalog(admin_id, *, separate_profile=True):
 
     if separate_profile and not existing:
         settings.near_expiry_days = 7
-        settings.discount_bps = 1000
     db.session.commit()
     return True
 

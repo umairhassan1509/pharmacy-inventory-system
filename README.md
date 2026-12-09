@@ -9,7 +9,7 @@ A React, Flask, MySQL and Docker application based on the semester project propo
 - Medicine creation, editing, searching and minimum-stock levels.
 - Stock lookup by disease and administrator lookup of out-of-stock brands by verified generic and formulation details.
 - Batch-wise stock receiving with matching batch identity and dates.
-- Sales with FEFO recommendations, expiry checks, atomic stock deductions and an administrator-set discount.
+- Sales with FEFO recommendations, expiry checks, atomic stock deductions and buyer-based pricing.
 - Near-expiry/expired alerts, usable-stock warnings and reorder suggestions.
 - Authorized stock adjustments with reasons and staff-attributed movement history.
 - Stock, expiry and date-filtered sales reports with CSV export.
@@ -109,7 +109,7 @@ Authorization is enforced by the API. Account access changes invalidate existing
 - Usable stock includes positive quantities in unexpired batches. Expired units are excluded from low-stock and reorder calculations.
 - FEFO chooses eligible stock by earliest expiry, then batch ID. Staff may select another eligible batch.
 - Reorder target = max(2 × minimum stock, ceil(last 30 days' sales ÷ 30 × planning days)). Suggested quantity = max(0, target − usable stock). Default planning window is 30 days. This initial estimate uses a fixed 30-day denominator, including for newly created records.
-- On **Record sale**, scan each barcode or select products manually to add them to one checkout. Confirm each batch, quantity, and any required prescription details. **Complete sale** saves the bill and all stock movements in one transaction. **Print receipt** prints the saved bill, and **Saved receipts** opens it for reprinting. The administrator sets PKR unit prices and the fixed discount. Products need unit prices for a bill, while the single-batch form can record quantity-only sales when no discount is active. Supplier management and purchase orders remain future extensions.
+- On **Record sale**, scan each barcode or select products manually to add them to one checkout. Confirm each batch, quantity, and any required prescription details. **Complete sale** saves the bill and all stock movements in one transaction. **Print receipt** prints the saved bill, and **Saved receipts** opens it for reprinting. The administrator sets PKR unit prices. Choose **Customer** for full price or **Shopkeeper** for a fixed 20% discount. The server applies the rule to the whole bill and saves the buyer type on the receipt. The single-batch and direct prescription forms use the same rules. Products need unit prices for a bill or a discounted sale. A full-price single-batch entry can still record quantity when a price is unavailable. Supplier management and purchase orders remain future extensions.
 - A stock mutation has a unique request key. The UI retains it across retries so a lost response can be retried safely. Reusing a key with changed data returns a conflict. Reopening a form starts a new operation.
 - Sales and their movement records commit together. A conditional database update prevents stock going negative under concurrent sales. Receipts and adjustments are also transactional.
 - Requirements are provisional. The modules and migrations provide the change points for subsequent iterations.
@@ -171,11 +171,11 @@ Use **Settings → Download database backup** as administrator. Keep the SQL bac
 
 ### Test checkout with the demo catalog
 
-Leave **Open Pharmacy Inventory and load 1,000 demo medicines** checked when finishing setup. The installer loads the regular app's empty catalog or expands the earlier starter test catalog. On a new installation, complete the administrator setup first. The records appear in **Medicines** after you sign in. Other catalogs and all existing discount and expiry settings are preserved.
+Leave **Open Pharmacy Inventory and load 1,000 demo medicines** checked when finishing setup. The installer loads the regular app's empty catalog or expands the earlier starter test catalog. On a new installation, complete the administrator setup first. The records appear in **Medicines** after you sign in. Other catalogs and existing expiry settings are preserved. Saved sales and receipts keep their original pricing.
 
 The demo contains 1,000 medicine records and one shampoo. Four medicines use the verified pack codes below, one medicine is an out-of-stock lookup example, and 995 are generated medicine records with test-only codes from `DEMO-MED-0001` through `DEMO-MED-0995`. The generated items have sample batches, prices, and stock levels.
 
-Open **Pharmacy Inventory Demo** from the Windows Start menu. Create a demo administrator on the first launch. The app fills the demo catalog once and keeps the database and login separate under `%LOCALAPPDATA%/PharmacyInventory/Demo`. Prices, batch dates, quantities, and the 10% discount are sample values. A demo medicine with no stock is available for testing generic lookup.
+Open **Pharmacy Inventory Demo** from the Windows Start menu. Create a demo administrator on the first launch. The app fills the demo catalog once and keeps the database and login separate under `%LOCALAPPDATA%/PharmacyInventory/Demo`. Prices, batch dates, and quantities are sample values. A demo medicine with no stock is available for testing generic lookup.
 
 | Exact pack | Test barcode | Pack reference |
 | --- | --- | --- |
@@ -185,6 +185,6 @@ Open **Pharmacy Inventory Demo** from the Windows Start menu. Create a demo admi
 | Qusel 25 mg, 30 tablets | `08961100971572` | DRAP registration 037684 |
 | Dove Dryness Care Shampoo, 360 mL (Pakistan retail listings) | `8961014264524` | [My Vitamin Store](https://www.myvitaminstore.pk/products/dove-dryness-bio-protein-care-shampoo-360ml), [NayaBazar](https://nayabazar.pk/product/dove-dryness-care-shampoo-for-dry-rough-hair-360-ml-S4ldvwd0a6aY6Thl6t6QoeCyT5SliB) |
 
-In **Record sales**, scan or enter the Panadol, Ponstan Forte and Qusel codes, pressing Enter after each entry. Complete the demo prescription register fields for Qusel with sample patient and prescriber details. Select **Complete sale**, then **Print receipt**. One pack of each totals PKR 495.00 after the demo discount. A scanner can also send the 13-digit form of a 14-digit GTIN that starts with zero. In **Medicines**, look up `Demo Paracetamol Tablets` by medicine name or `Fever` by disease name. Use **Overview** to see near-expiry, expired and low-stock demo batches.
+In **Record sales**, scan or enter the Panadol, Ponstan Forte and Qusel codes, pressing Enter after each entry. Complete the demo prescription register fields for Qusel with sample patient and prescriber details. Select **Complete sale**, then **Print receipt**. One pack of each totals PKR 550.00 for a customer or PKR 440.00 for a shopkeeper. A scanner can also send the 13-digit form of a 14-digit GTIN that starts with zero. In **Medicines**, look up `Demo Paracetamol Tablets` by medicine name or `Fever` by disease name. In **Overview**, select **Expiry watch** or **Low stock** to open the matching list.
 
 To build from source on Windows x64 with Python 3.12, Node.js 22, Inno Setup 6, and internet access, run ./desktop/build.ps1 in PowerShell. The installer is written to desktop/release/PharmacyInventorySetup.exe. Internet access is used to assemble the installer on the build machine. The installer carries the files needed on the pharmacy PC.

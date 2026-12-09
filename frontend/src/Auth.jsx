@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Pill } from "lucide-react";
 import { api } from "./api";
 import { ErrorMessage, Field } from "./components/UI";
 
@@ -25,9 +24,7 @@ export default function Auth({ onLogin, sessionError }) {
     <div className="welcome-shell">
       <header className="welcome-header">
         <div className="brand">
-          <span className="brand-mark">
-            <Pill size={20} aria-hidden="true" />
-          </span>
+          <img className="brand-mark" src="/pharmacy-logo.webp" alt="" />
           <span>Pharmacy Inventory System</span>
         </div>
       </header>

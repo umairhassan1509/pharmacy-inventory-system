@@ -84,6 +84,7 @@ class Sale(db.Model):
     request_key = db.Column(db.String(64), unique=True, nullable=False)
     unit_price_minor = db.Column(db.Integer)
     discount_bps = db.Column(db.Integer)
+    buyer_type = db.Column(db.String(16))
     discount_minor = db.Column(db.BigInteger)
     total_minor = db.Column(db.BigInteger)
     invoice_id = db.Column(

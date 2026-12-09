@@ -445,15 +445,13 @@ def test_prescription_register_requires_details_and_preserves_private_sale_snaps
     }).status_code == 403
 
 
-def test_admin_sets_discount_and_staff_sales_use_the_saved_value(app, client):
+def test_staff_sales_use_the_selected_buyer_discount(app, client):
     admin_headers = login(client)
-    settings = {"near_expiry_days": 7, "reorder_days": 30, "discount_percent": "12.50"}
-    assert client.get("/api/settings").json["discount_percent"] == "0.00"
+    settings = {"near_expiry_days": 7, "reorder_days": 30}
     assert client.put("/api/settings", headers=admin_headers, json=settings).status_code == 200
     assert client.put(
-        "/api/settings", headers=admin_headers, json={**settings, "discount_percent": "100.01"}
+        "/api/settings", headers=admin_headers, json={**settings, "discount_percent": "50"}
     ).status_code == 400
-    assert client.get("/api/settings").json["discount_percent"] == "12.50"
 
     product = {
         "name": "Test product", "category": "Example", "strength": "1 unit",
@@ -472,55 +470,69 @@ def test_admin_sets_discount_and_staff_sales_use_the_saved_value(app, client):
         f"/api/medicines/{med}", headers=inventory_headers, json={**product, "unit_price": "1"}
     ).status_code == 403
 
-    quote = staff.get(f"/api/fefo/{med}").json["pricing"]
-    assert quote == {"unit_price_minor": 1001, "discount_bps": 1250}
+    quote = staff.get(f"/api/fefo/{med}").json
+    retail = quote["pricing"]
+    assert retail == {"unit_price_minor": 1001, "discount_bps": 0}
+    assert quote["buyer_discounts"] == {"customer": 0, "shopkeeper": 2000}
+    wholesale = {**retail, "discount_bps": 2000}
     payload = {"batch_id": batch, "quantity": 2, "request_key": str(uuid4())}
     assert staff.post("/api/sales", headers=staff_headers, json={
         **payload, "discount_percent": "90",
     }).status_code == 400
     assert staff.post("/api/sales", headers=staff_headers, json={
-        **payload, "expected_pricing": {**quote, "discount_bps": 9000},
+        **payload, "expected_pricing": {**retail, "discount_bps": 9000},
     }).status_code == 409
 
-    sale = staff.post("/api/sales", headers=staff_headers, json={**payload, "expected_pricing": quote})
-    assert sale.status_code == 201
-    assert sale.json["pricing"] == {
-        "unit_price_pkr": "10.01", "discount_percent": "12.50",
-        "discount_pkr": "2.50", "total_pkr": "17.52",
-    }
-    assert client.put(
-        "/api/settings", headers=admin_headers, json={**settings, "discount_percent": "20"}
-    ).status_code == 200
     assert staff.post("/api/sales", headers=staff_headers, json={
-        **payload, "request_key": str(uuid4()), "expected_pricing": quote,
+        **payload, "buyer_type": "other",
+    }).status_code == 400
+    customer_sale = staff.post("/api/sales", headers=staff_headers, json={
+        **payload, "expected_pricing": retail, "buyer_type": "customer",
+    })
+    assert customer_sale.status_code == 201
+    assert customer_sale.json["pricing"]["total_pkr"] == "20.02"
+    sale_body = {
+        **payload, "request_key": str(uuid4()), "expected_pricing": wholesale, "buyer_type": "shopkeeper",
+    }
+    assert staff.post("/api/sales", headers=staff_headers, json={
+        **sale_body, "expected_pricing": retail,
     }).status_code == 409
-    retry = staff.post("/api/sales", headers=staff_headers, json={**payload, "expected_pricing": quote})
+    sale = staff.post("/api/sales", headers=staff_headers, json=sale_body)
+    assert sale.status_code == 201, sale.json
+    assert sale.json["pricing"] == {
+        "unit_price_pkr": "10.01", "discount_percent": "20.00",
+        "discount_pkr": "4.00", "total_pkr": "16.02",
+    }
+    retry = staff.post("/api/sales", headers=staff_headers, json=sale_body)
     assert retry.json["replayed"] and retry.json["pricing"] == sale.json["pricing"]
-    assert client.get("/api/reports?kind=sales").json["rows"][0]["total_pkr"] == "17.52"
-    assert client.get(f"/api/batches?medicine_id={med}").json["batches"][0]["quantity"] == 18
+    assert staff.post("/api/sales", headers=staff_headers, json={
+        **sale_body, "buyer_type": "customer", "expected_pricing": retail,
+    }).status_code == 409
+    assert client.get("/api/reports?kind=sales").json["rows"][0]["total_pkr"] == "16.02"
+    assert client.get(f"/api/batches?medicine_id={med}").json["batches"][0]["quantity"] == 16
 
     unpriced = medicine(client, admin_headers)
     unpriced_batch = receipt(client, admin_headers, unpriced).json["id"]
     assert staff.post("/api/sales", headers=staff_headers, json={
-        "batch_id": unpriced_batch, "quantity": 1, "request_key": str(uuid4()),
+        "batch_id": unpriced_batch, "quantity": 1, "request_key": str(uuid4()), "buyer_type": "shopkeeper",
     }).status_code == 409
 
 
 def test_checkout_saves_one_receipt_and_replays_without_deducting_stock_twice(app, client):
     headers = login(client)
-    client.put("/api/settings", headers=headers, json={
-        "near_expiry_days": 7, "reorder_days": 30, "discount_percent": "10",
-    })
     products = [
         lookup_product(client, headers, "First product", unit_price="10.01"),
         lookup_product(client, headers, "Second product", unit_price="35.00", prescription_register=True),
     ]
     batch_ids = [receipt(client, headers, med, quantity=5).json["id"] for med in products]
     lines = [
-        {"batch_id": batch, "quantity": quantity, "expected_pricing": client.get(f"/api/fefo/{med}").json["pricing"]}
+        {
+            "batch_id": batch, "quantity": quantity,
+            "expected_pricing": {**client.get(f"/api/fefo/{med}").json["pricing"], "discount_bps": 2000},
+        }
         for med, batch, quantity in zip(products, batch_ids, (2, 1))
     ]
-    payload = {"request_key": str(uuid4()), "items": lines}
+    payload = {"request_key": str(uuid4()), "buyer_type": "shopkeeper", "items": lines}
     missing = client.post("/api/invoices", headers=headers, json=payload)
     assert missing.status_code == 400
     assert client.get("/api/invoices").json["invoices"] == []
@@ -535,7 +547,8 @@ def test_checkout_saves_one_receipt_and_replays_without_deducting_stock_twice(ap
     recorded = client.post("/api/invoices", headers=headers, json=payload)
     assert recorded.status_code == 201, recorded.json
     invoice = recorded.json["invoice"]
-    assert (invoice["subtotal_pkr"], invoice["discount_pkr"], invoice["total_pkr"]) == ("55.02", "5.50", "49.52")
+    assert (invoice["subtotal_pkr"], invoice["discount_pkr"], invoice["total_pkr"]) == ("55.02", "11.00", "44.02")
+    assert invoice["buyer_type"] == "shopkeeper"
     assert [line["name"] for line in invoice["items"]] == ["First product", "Second product"]
     assert invoice["items"][1]["register_number"] == client.get("/api/prescription-register").json["entries"][0]["register_number"]
     assert "Private" not in recorded.text
@@ -543,6 +556,9 @@ def test_checkout_saves_one_receipt_and_replays_without_deducting_stock_twice(ap
     retry = client.post("/api/invoices", headers=headers, json=payload)
     assert retry.json == {"invoice": invoice, "replayed": True}
     assert [b["quantity"] for b in client.get("/api/batches").json["batches"]] == [3, 4]
+    assert client.post("/api/invoices", headers=headers, json={
+        **payload, "buyer_type": "customer",
+    }).status_code == 409
     lines[0]["quantity"] = 3
     assert client.post("/api/invoices", headers=headers, json=payload).status_code == 409
     assert client.get(f"/api/invoices/{invoice['number']}").json["invoice"] == invoice

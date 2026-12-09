@@ -7,8 +7,8 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 from .extensions import db
-from .models import Batch, Invoice, Medicine, Movement, PrescriptionSale, Sale, Settings
-from .pricing import display_amount, pricing_terms, sale_amounts
+from .models import Batch, Invoice, Medicine, Movement, PrescriptionSale, Sale
+from .pricing import buyer_discount, display_amount, pricing_terms, sale_amounts
 from .security import roles_required
 from .validation import body, day, integer, request_key, text
 
@@ -79,8 +79,10 @@ def record_sale():
     data = body()
     batch_id, quantity = integer(data, "batch_id", 1), integer(data, "quantity", 1)
     key = request_key(data)
-    if set(data) - {"batch_id", "quantity", "request_key", "prescription", "expected_pricing"}:
-        abort(400, "Sales use the administrator's configured price and discount.")
+    if set(data) - {"batch_id", "quantity", "request_key", "prescription", "expected_pricing", "buyer_type"}:
+        abort(400, "Sales use the configured product price and the selected buyer type.")
+    buyer_type = data.get("buyer_type", "customer")
+    rate = buyer_discount(buyer_type)
     prior = db.session.scalar(db.select(Sale).where(Sale.request_key == key))
     if prior:
         if (prior.batch_id, prior.quantity, prior.user_id) != (
@@ -89,6 +91,8 @@ def record_sale():
             g.user.id,
         ):
             abort(409, "Request key has already been used for a different sale.")
+        if prior.buyer_type != buyer_type and (prior.buyer_type is not None or "buyer_type" in data):
+            abort(409, "Request key has already been used with a different buyer type.")
         entry = db.session.scalar(
             db.select(PrescriptionSale).where(PrescriptionSale.sale_id == prior.id)
         )
@@ -106,7 +110,7 @@ def record_sale():
             response["pricing"] = sale_amounts(prior)
         return jsonify(response)
 
-    sale, _, register = record_line(data, batch_id, quantity, key)
+    sale, _, register = record_line(data, batch_id, quantity, key, buyer_type=buyer_type, rate=rate)
     db.session.commit()
     response = {"id": sale.id}
     if register is not None:
@@ -116,13 +120,7 @@ def record_sale():
     return jsonify(response), 201
 
 
-def current_discount():
-    return db.session.scalar(
-        db.select(Settings.discount_bps).where(Settings.id == 1).with_for_update(read=True)
-    )
-
-
-def record_line(data, batch_id, quantity, key, *, invoice=None, discount_rate=None):
+def record_line(data, batch_id, quantity, key, *, buyer_type, rate, invoice=None):
     # Lock the catalog entry against a concurrent change to the register requirement.
     medicine = db.session.scalar(
         db.select(Medicine)
@@ -132,11 +130,10 @@ def record_line(data, batch_id, quantity, key, *, invoice=None, discount_rate=No
     )
     if medicine is None:
         abort(409, "Batch unavailable. Refresh the batch list.")
-    rate = current_discount() if discount_rate is None else discount_rate
     price = medicine.unit_price_minor
     terms = pricing_terms(price, rate)
     if "expected_pricing" in data and data["expected_pricing"] != terms:
-        abort(409, "The configured price or discount changed. Reload pricing before recording the sale.")
+        abort(409, "The price or buyer discount does not match. Reload pricing before recording the sale.")
     if price is None and invoice is not None:
         abort(409, f"Ask the administrator to set a unit price for {medicine.name} before billing.")
     if price is None and rate:
@@ -171,6 +168,7 @@ def record_line(data, batch_id, quantity, key, *, invoice=None, discount_rate=No
         request_key=key,
         unit_price_minor=price,
         discount_bps=rate,
+        buyer_type=buyer_type,
         discount_minor=discount,
         total_minor=gross - discount if gross is not None else None,
         invoice_id=invoice.id if invoice is not None else None,
@@ -268,10 +266,12 @@ def replay_invoice(invoice, digest):
 @roles_required("pharmacist")
 def checkout():
     data = body()
-    if set(data) != {"request_key", "items"}:
-        abort(400, "Submit the checkout items and request key.")
+    if set(data) - {"request_key", "items", "buyer_type"}:
+        abort(400, "Submit checkout items, buyer type, and request key.")
     key = request_key(data)
-    items = data["items"]
+    buyer_type = data.get("buyer_type", "customer")
+    rate = buyer_discount(buyer_type)
+    items = data.get("items")
     if not isinstance(items, list) or not 1 <= len(items) <= 100:
         abort(400, "A bill must have between 1 and 100 batch lines.")
 
@@ -289,10 +289,17 @@ def checkout():
             abort(400, "Reload pricing before recording the bill.")
         lines[batch_id] = item
 
-    digest = sha256(json.dumps(items, sort_keys=True).encode()).hexdigest()
+    digest = sha256(json.dumps({"items": items, "buyer_type": buyer_type}, sort_keys=True).encode()).hexdigest()
+    # Receipts created before buyer selection used only the items in the retry digest.
+
+    def replay(prior):
+        if "buyer_type" not in data and "buyer_type" not in prior.receipt:
+            return replay_invoice(prior, sha256(json.dumps(items, sort_keys=True).encode()).hexdigest())
+        return replay_invoice(prior, digest)
+
     prior = db.session.scalar(db.select(Invoice).where(Invoice.request_key == key))
     if prior:
-        return replay_invoice(prior, digest)
+        return replay(prior)
 
     invoice = Invoice(user_id=g.user.id, request_key=key, request_digest=digest, receipt={})
     db.session.add(invoice)
@@ -302,16 +309,16 @@ def checkout():
         db.session.rollback()
         prior = db.session.scalar(db.select(Invoice).where(Invoice.request_key == key))
         if prior:
-            return replay_invoice(prior, digest)
+            return replay(prior)
         raise
 
-    rate = current_discount()
     snapshots = {}
     discounts = 0
     total = 0
     for batch_id, item in sorted(lines.items()):
         sale, batch, register = record_line(
-            item, batch_id, item["quantity"], str(uuid4()), invoice=invoice, discount_rate=rate
+            item, batch_id, item["quantity"], str(uuid4()),
+            invoice=invoice, buyer_type=buyer_type, rate=rate,
         )
         product = batch.medicine
         snapshots[batch_id] = {
@@ -328,6 +335,7 @@ def checkout():
 
     invoice.receipt = {
         "recorded_by": g.user.name,
+        "buyer_type": buyer_type,
         "items": [snapshots[batch_id] for batch_id in lines],
         "subtotal_pkr": display_amount(total + discounts),
         "discount_percent": display_amount(rate),

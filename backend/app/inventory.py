@@ -5,7 +5,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import joinedload
 from .extensions import db
 from .models import Batch, Medicine, Movement
-from .pricing import hundredths, pricing_terms
+from .pricing import BUYER_DISCOUNTS, hundredths, pricing_terms
 from .security import roles_required
 from .services import batch_dict, medicine_rows, medicine_stock, settings
 from .validation import body, day, integer, request_key, text
@@ -244,7 +244,8 @@ def fefo(medicine_id):
     )
     return jsonify(
         batch=batch_dict(batch) if batch else None,
-        pricing=pricing_terms(medicine.unit_price_minor, settings().discount_bps),
+        pricing=pricing_terms(medicine.unit_price_minor, BUYER_DISCOUNTS["customer"]),
+        buyer_discounts=BUYER_DISCOUNTS,
     )
 
 
