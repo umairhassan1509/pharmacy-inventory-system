@@ -27,12 +27,16 @@ try {
     low_stock_count: 0,
     expired_count: 0,
     sold_today: 0,
+    out_of_stock_count: 0,
+    recent_activity: [],
     alerts: [],
     low_stock: [],
   };
   const overview = (activePanel) =>
     renderToString(React.createElement(Dashboard, { data, activePanel }));
   assert.doesNotMatch(overview(), /Expiry watch|Low stock/);
+  assert.match(overview(), /Needs attention/);
+  assert.match(overview(), /Recent activity/);
   assert.match(overview("expiry"), /No batches need expiry review/);
   assert.match(overview("stock"), /No products are below their stock minimum/);
   assert.match(

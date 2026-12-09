@@ -21,9 +21,9 @@ export function catalogGroups(medicines, query) {
   ).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export default function Catalog({ groups, query, onEdit, onAdd }) {
+export default function Catalog({ groups, query, emptyMessage, onEdit, onAdd }) {
   if (!groups.length)
-    return <Empty text={query.trim() ? "No catalog entries match this search." : "Add a medicine or product to begin tracking stock."} />;
+    return <Empty text={emptyMessage || (query.trim() ? "No catalog entries match this search." : "Add a medicine or product to begin tracking stock.")} />;
 
   return groups.map(({ key, name, brand, category, variants }) => (
     <details className="catalog-family" key={key} open={Boolean(query.trim()) || !brand}>

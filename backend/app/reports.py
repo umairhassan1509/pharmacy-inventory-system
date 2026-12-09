@@ -1,11 +1,11 @@
 import csv
 import io
-from datetime import date
-from flask import Blueprint, Response, abort, jsonify, request
+from datetime import date, datetime, time, timedelta, timezone
+from flask import Blueprint, Response, abort, g, jsonify, request
 from sqlalchemy.orm import joinedload
 from .extensions import db
-from .models import Batch, Movement, Sale
-from .pricing import sale_amounts
+from .models import Batch, Invoice, Movement, Sale
+from .pricing import display_amount, sale_amounts
 from .security import roles_required
 from .services import batch_dict, medicine_rows
 
@@ -26,10 +26,19 @@ def dashboard():
         )
     ]
     alerts = [b for b in batches if b["status"] != "normal"]
+    today = date.today()
+    today_start = local_midnight_utc(today)
+    tomorrow_start = local_midnight_utc(today + timedelta(days=1))
     sold = db.session.scalar(
         db.select(db.func.coalesce(db.func.sum(Sale.quantity), 0)).where(
-            db.func.date(Sale.created_at) == date.today()
+            Sale.created_at >= today_start, Sale.created_at < tomorrow_start
         )
+    )
+    recent_movements = db.session.scalars(
+        db.select(Movement)
+        .options(joinedload(Movement.batch).joinedload(Batch.medicine))
+        .order_by(Movement.id.desc())
+        .limit(4)
     )
     return jsonify(
         medicine_count=len(medicines),
@@ -38,9 +47,55 @@ def dashboard():
         near_expiry_count=sum(b["status"] == "near_expiry" for b in batches),
         expired_count=sum(b["status"] == "expired" for b in batches),
         sold_today=int(sold),
+        out_of_stock_count=sum(m["usable_stock"] == 0 for m in medicines),
+        sales_summary=sales_summary(today) if g.user.role in ("admin", "manager") else None,
+        recent_activity=[
+            {
+                "id": movement.id,
+                "medicine": movement.batch.medicine.name,
+                "brand": movement.batch.medicine.brand,
+                "kind": movement.kind,
+                "quantity": movement.quantity,
+                "created_at": movement.created_at.replace(tzinfo=timezone.utc).isoformat(),
+            }
+            for movement in recent_movements
+        ],
         alerts=alerts,
         low_stock=[m for m in medicines if m["low_stock"]],
     )
+
+
+def local_midnight_utc(day):
+    # Sales timestamps are stored in UTC. Dashboard dates follow the server's local calendar.
+    return datetime.combine(day, time.min).astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def sales_summary(today):
+    days = [today - timedelta(days=ago) for ago in range(6, -1, -1)]
+    boundaries = [local_midnight_utc(day) for day in days]
+    tomorrow = local_midnight_utc(today + timedelta(days=1))
+    # Group by local day without requiring database-specific timezone functions.
+    slot = db.case(
+        *((Sale.created_at < end, index) for index, end in enumerate(boundaries[1:])),
+        else_=6,
+    )
+    net_by_day = dict(db.session.execute(
+        db.select(slot, db.func.coalesce(db.func.sum(Sale.total_minor), 0))
+        .where(Sale.created_at >= boundaries[0], Sale.created_at < tomorrow)
+        .group_by(slot)
+    ).all())
+    bills = db.session.scalar(
+        db.select(db.func.count(Invoice.id)).where(
+            Invoice.created_at >= boundaries[-1], Invoice.created_at < tomorrow
+        )
+    )
+    return {
+        "bills_today": bills,
+        "days": [
+            {"date": day.isoformat(), "net_pkr": display_amount(int(net_by_day.get(index, 0)))}
+            for index, day in enumerate(days)
+        ],
+    }
 
 
 @reports.get("/movements")

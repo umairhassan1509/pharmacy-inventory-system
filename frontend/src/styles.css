@@ -354,11 +354,9 @@ button.button:active:not(:disabled) {
   overflow-y: auto;
 }
 .sidebar .brand {
+  min-height: 36px;
   padding: 0 0.4rem;
   margin-bottom: 0.8rem;
-}
-.sidebar .brand-mark {
-  background: transparent;
 }
 .sidebar nav {
   display: flex;
@@ -549,6 +547,146 @@ button.button:active:not(:disabled) {
   background: #f3eeff;
   color: #a693cd;
 }
+.overview-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+}
+.overview-panels.with-sales {
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+}
+.overview-activity {
+  grid-column: 1 / -1;
+}
+.overview-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.7rem 0.85rem;
+}
+.overview-panel-heading h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.overview-panel-heading > span,
+.overview-chart li,
+.overview-activity-list time {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.overview-sales-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.7rem;
+  padding: 0 0.85rem;
+  margin: 0 0 0.65rem;
+}
+.overview-sales-totals dt {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.overview-sales-totals dd {
+  margin: 0.15rem 0 0;
+  font-size: 1.2rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.overview-chart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.35rem;
+  list-style: none;
+  padding: 0 0.85rem 0.75rem;
+  margin: 0;
+}
+.overview-chart li {
+  text-align: center;
+}
+.overview-chart li.current {
+  color: var(--blue);
+  font-weight: 600;
+}
+.overview-chart-track {
+  height: clamp(2rem, 11vh, 7rem);
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 0.3rem;
+}
+.overview-chart-track span {
+  width: min(65%, 2rem);
+  height: max(2px, var(--bar-height));
+  border-radius: 3px 3px 0 0;
+  background: #aac5f2;
+}
+.current .overview-chart-track span {
+  background: var(--blue);
+}
+.overview-attention {
+  padding: 0 0.85rem 0.55rem;
+}
+.overview-attention button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.7rem 0.4rem;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  font-size: 0.875rem;
+  border-top: 1px solid var(--line);
+}
+.overview-attention button:hover {
+  background: #f4f7fb;
+}
+.overview-attention button svg {
+  color: var(--blue);
+}
+.overview-activity-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.overview-activity-list li {
+  display: grid;
+  grid-template-columns: 6.75rem minmax(0, 1fr) 3rem auto;
+  align-items: center;
+  gap: 0.6rem;
+  border-top: 1px solid var(--line);
+  padding: 0.45rem 0.85rem;
+  font-size: 0.82rem;
+}
+.overview-activity-list strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+}
+.overview-activity-list li > span:nth-child(3),
+.overview-activity-list time {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .overview-panels.with-sales {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .overview-activity-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.1rem 0.6rem;
+  }
+  .overview-activity-list strong {
+    grid-row: 1;
+  }
+  .overview-activity-list li > span:nth-child(3) {
+    grid-area: 1 / 2;
+  }
+}
 .dashboard-details {
   display: flex;
   animation: reveal-overview 180ms ease-out;
@@ -574,7 +712,7 @@ button.button:active:not(:disabled) {
   overflow-y: auto;
 }
 @media (min-width: 641px) and (min-height: 450px) {
-  .overview-workspace {
+  .overview-workspace:has(.dashboard-details) {
     height: 100dvh;
   }
   .overview-content {
