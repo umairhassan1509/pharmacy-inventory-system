@@ -11,6 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 import tkinter as tk
+import traceback
 from tkinter import filedialog, messagebox, simpledialog
 from uuid import uuid4
 
@@ -215,7 +216,9 @@ def verify_install(app):
     assert client.get("/api/health", base_url=base_url).json == {"status": "ok"}
     assert b'<div id="root">' in client.get("/", base_url=base_url).data
     logo = client.get("/pharmacy-logo.webp", base_url=base_url)
-    assert logo.status_code == 200 and logo.mimetype == "image/webp"
+    assert logo.status_code == 200 and logo.data[:4] == b"RIFF" and logo.data[8:12] == b"WEBP", (
+        "The packaged startup logo is missing or invalid."
+    )
     email = "desktop-verification@example.test"
     password = secrets.token_urlsafe(24)
     with app.app_context():
@@ -340,6 +343,9 @@ def main():
         return 0
     except Exception as error:
         logging.exception("Desktop startup failed")
+        if verify:
+            with (home / "verification-error.log").open("a", encoding="utf-8") as diagnostic:
+                traceback.print_exc(file=diagnostic)
         if not verify and not check_expiry:
             messagebox.showerror("Pharmacy Inventory", f"{error}\n\nDetails: {home / 'desktop.log'}")
         return 1
