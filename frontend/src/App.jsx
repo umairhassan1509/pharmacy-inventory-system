@@ -225,6 +225,7 @@ export default function App() {
             navigate("dashboard");
           }}
         >
+          <img className="brand-mark" src="/pharmacy-logo.webp" alt="" />
           <span>Pharmacy</span>
         </a>
         <button

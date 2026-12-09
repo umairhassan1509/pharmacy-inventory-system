@@ -358,6 +358,9 @@ button.button:active:not(:disabled) {
   padding: 0 0.4rem;
   margin-bottom: 0.8rem;
 }
+.sidebar .brand-mark {
+  background: transparent;
+}
 .sidebar nav {
   display: flex;
   flex-direction: column;
