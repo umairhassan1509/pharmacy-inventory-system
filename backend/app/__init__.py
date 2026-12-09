@@ -95,7 +95,8 @@ def create_app(test_config=None):
 
             abort(404)
         if os.path.isfile(os.path.join(app.static_folder, path)):
-            return send_from_directory(app.static_folder, path)
+            options = {"mimetype": "image/webp"} if path == "pharmacy-logo.webp" else {}
+            return send_from_directory(app.static_folder, path, **options)
         return send_from_directory(app.static_folder, "index.html")
 
     return app
