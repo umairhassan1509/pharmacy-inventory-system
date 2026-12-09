@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, operationKey } from "./api";
 import { productByBarcode } from "./barcodes";
 import { ErrorMessage, Field } from "./components/UI";
+import SaleBuyer, { priceForBuyer } from "./SaleBuyer";
 import PrescriptionFields, { readPrescription } from "./PrescriptionFields";
 
 function amount(value) {
@@ -27,7 +28,9 @@ export default function RecordForm({
   );
   const [batch, setBatch] = useState(String(record?.id || ""));
   const [suggestion, setSuggestion] = useState(null);
-  const [pricing, setPricing] = useState(null);
+  const [quote, setQuote] = useState(null);
+  const [buyer, setBuyer] = useState("customer");
+  const pricing = quote ? priceForBuyer(quote, buyer) : null;
   const [pricingRevision, setPricingRevision] = useState(0);
   const [saleQuantity, setSaleQuantity] = useState("");
   const priced = pricing?.unit_price_minor != null;
@@ -44,7 +47,7 @@ export default function RecordForm({
   function selectProduct(id) {
     if (id === medicine) return;
     setSuggestion(null);
-    setPricing(null);
+    setQuote(null);
     setBatch("");
     setMedicine(id);
   }
@@ -67,7 +70,7 @@ export default function RecordForm({
       .then((result) => {
         if (!cancelled) {
           setSuggestion(result.batch);
-          setPricing(result.pricing);
+          setQuote(result);
           setBatch((previous) => previous || String(result.batch?.id || ""));
         }
       })
@@ -329,6 +332,7 @@ export default function RecordForm({
                 : "An administrator must mark a product for the prescription register in Medicines before you can record it here."}
             </p>
           )}
+          <SaleBuyer buyer={buyer} onChange={setBuyer} disabled={busy} />
           {selectMedicine}
           <div className="fefo-hint">
             {suggestion
@@ -372,7 +376,7 @@ export default function RecordForm({
           <section className="lookup-fields" aria-label="Configured sale pricing">
             {pricing && (
               <>
-                <p>Fixed discount: <strong>{amount(BigInt(pricing.discount_bps))}%</strong></p>
+                <p>Buyer discount: <strong>{amount(BigInt(pricing.discount_bps))}%</strong></p>
                 {priced ? (
                   <>
                     <p>Unit price: PKR {amount(BigInt(pricing.unit_price_minor))}</p>
@@ -390,7 +394,7 @@ export default function RecordForm({
               type="button"
               disabled={busy || !medicine}
               onClick={() => {
-                setPricing(null);
+                setQuote(null);
                 setError("");
                 setPricingRevision((revision) => revision + 1);
               }}
@@ -501,19 +505,6 @@ export default function RecordForm({
             required
             defaultValue={record.reorder_days}
           />
-          <Field
-            label="Fixed sale discount (%)"
-            name="discount_percent"
-            type="number"
-            min="0"
-            max="100"
-            step="0.01"
-            required
-            defaultValue={record.discount_percent ?? "0.00"}
-          />
-          <p className="form-help">
-            The configured percentage applies to future sales.
-          </p>
           <p className="form-help">
             Reorder target is the greater of twice the minimum stock and
             projected demand, using the last 30 days of sales. Usable stock is

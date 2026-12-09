@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom";
+import { buyerLabels } from "./SaleBuyer";
 import { Modal } from "./components/UI";
 
 function ReceiptContent({ invoice, className }) {
@@ -9,6 +10,7 @@ function ReceiptContent({ invoice, className }) {
         Receipt #{invoice.number}<br />
         {new Date(invoice.sold_at).toLocaleString()}<br />
         Served by {invoice.recorded_by}
+        {invoice.buyer_type && <><br />Buyer: {buyerLabels[invoice.buyer_type]}</>}
       </p>
       <table aria-label="Receipt items">
         <thead><tr><th scope="col">Item / batch</th><th scope="col">Qty</th><th scope="col">Unit PKR</th><th scope="col">Total PKR</th></tr></thead>

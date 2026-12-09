@@ -5,7 +5,7 @@ import {
   TrendingDown,
 } from "lucide-react";
 import { Badge } from "./components/UI";
-export default function Dashboard({ data, onNavigate }) {
+export default function Dashboard({ data, onNavigate, activePanel }) {
   if (!data) return <p className="loading">Loading your stock overview…</p>;
   const stats = [
     ["Medicines", data.medicine_count, Package, "blue"],
@@ -26,77 +26,57 @@ export default function Dashboard({ data, onNavigate }) {
           </article>
         ))}
       </section>
-      <div className="dashboard-grid">
-        <section className="panel">
-          <header className="panel-header">
-            <h3>Expiry watch</h3>
-            <button
-              className="text-button"
-              onClick={() => onNavigate("batches")}
-            >
-              View batches
-            </button>
-          </header>
-          {data.alerts.length ? (
-            <div className="dashboard-list" tabIndex={0} role="region" aria-label="Expiry alerts">
-              {data.alerts.map((b) => (
-                <div className="alert-row" key={b.id}>
-                  <span
-                    className={`medicine-dot ${b.status === "expired" ? "red" : "amber"}`}
-                  >
-                    <PillIcon />
-                  </span>
-                  <div className="grow">
-                    <strong>
-                      {b.medicine} <small>{b.strength}</small>
-                    </strong>
-                    <p>
-                      Batch {b.number} · {b.quantity} units · {b.expiry_date}
-                    </p>
-                  </div>
-                  <Badge status={b.status} />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="dashboard-empty">No batches need expiry review.</p>
-          )}
-        </section>
-        <section className="panel">
-          <header className="panel-header">
-            <h3>Low stock</h3>
-            <button
-              className="text-button"
-              onClick={() => onNavigate("medicines")}
-            >
-              Review inventory
-            </button>
-          </header>
-          {data.low_stock.length ? (
-            <div className="dashboard-list" tabIndex={0} role="region" aria-label="Low-stock products">
-              {data.low_stock.map((m) => (
-                <div className="reorder-row" key={m.id}>
-                  <div>
-                    <strong>{m.name}</strong>
-                    <p>
-                      {m.usable_stock} available · Minimum {m.minimum_stock}
-                    </p>
-                  </div>
-                  <span className="reorder-number">
-                    +{m.reorder_quantity}
-                    <small>suggested</small>
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="dashboard-empty">No products are below their stock minimum.</p>
-          )}
-        </section>
-      </div>
+      {activePanel && (
+        <div className="dashboard-details" id="overview-details" key={activePanel}>
+          <section className="panel" aria-labelledby="overview-details-title">
+            <header className="panel-header">
+              <h3 id="overview-details-title">{activePanel === "expiry" ? "Expiry watch" : "Low stock"}</h3>
+              <button className="text-button"
+                onClick={() => onNavigate(activePanel === "expiry" ? "batches" : "medicines")}>
+                {activePanel === "expiry" ? "View batches" : "Review inventory"}
+              </button>
+            </header>
+            {activePanel === "expiry" ? <ExpiryList alerts={data.alerts} /> : <LowStockList products={data.low_stock} />}
+          </section>
+        </div>
+      )}
     </>
   );
 }
-function PillIcon() {
-  return <Package size={18} />;
+
+function ExpiryList({ alerts }) {
+  if (!alerts.length) return <p className="dashboard-empty">No batches need expiry review.</p>;
+  return (
+    <div className="dashboard-list" tabIndex={0} role="region" aria-label="Expiry alerts">
+      {alerts.map((batch) => (
+        <div className="alert-row" key={batch.id}>
+          <span className={`medicine-dot ${batch.status === "expired" ? "red" : "amber"}`}>
+            <Package size={18} aria-hidden="true" />
+          </span>
+          <div className="grow">
+            <strong>{batch.medicine} <small>{batch.strength}</small></strong>
+            <p>Batch {batch.number} · {batch.quantity} units · {batch.expiry_date}</p>
+          </div>
+          <Badge status={batch.status} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LowStockList({ products }) {
+  if (!products.length) return <p className="dashboard-empty">No products are below their stock minimum.</p>;
+  return (
+    <div className="dashboard-list" tabIndex={0} role="region" aria-label="Low-stock products">
+      {products.map((product) => (
+        <div className="reorder-row" key={product.id}>
+          <div>
+            <strong>{product.name}</strong>
+            <p>{product.usable_stock} available · Minimum {product.minimum_stock}</p>
+          </div>
+          <span className="reorder-number">+{product.reorder_quantity}<small>suggested</small></span>
+        </div>
+      ))}
+    </div>
+  );
 }

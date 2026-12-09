@@ -4,6 +4,7 @@ import { productByBarcode } from "./barcodes";
 import { ErrorMessage, Field } from "./components/UI";
 import PrescriptionFields, { readPrescription } from "./PrescriptionFields";
 import SalesReceipt from "./SalesReceipt";
+import SaleBuyer, { priceForBuyer } from "./SaleBuyer";
 
 function label(product) {
   return [product.brand, product.name, product.strength].filter(Boolean).join(" · ");
@@ -25,6 +26,7 @@ function recentLabel(row) {
 
 export default function Checkout({ medicines, batches, onSaved, onSingleSale }) {
   const [cart, setCart] = useState([]);
+  const [buyer, setBuyer] = useState("customer");
   const [barcode, setBarcode] = useState("");
   const [productId, setProductId] = useState("");
   const [error, setError] = useState("");
@@ -67,7 +69,7 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
     setError("");
     setAdds((count) => count + 1);
     try {
-      const { batch, pricing } = await api(`/fefo/${product.id}`);
+      const { batch, pricing, buyer_discounts } = await api(`/fefo/${product.id}`);
       if (!batch) throw new Error(`${product.name} has no eligible stock.`);
       if (pricing.unit_price_minor == null)
         throw new Error(`Ask the administrator to set a unit price for ${product.name} before billing.`);
@@ -75,8 +77,8 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
       setCart((current) => {
         const existing = current.find((row) => row.batchId === batch.id);
         return existing
-          ? current.map((row) => row === existing ? { ...row, quantity: String(Number(row.quantity) + 1), pricing } : row)
-          : [...current, { id, product, batch, batchId: batch.id, quantity: "1", pricing }];
+          ? current.map((row) => row === existing ? { ...row, quantity: String(Number(row.quantity) + 1), pricing, buyer_discounts } : row)
+          : [...current, { id, product, batch, batchId: batch.id, quantity: "1", pricing, buyer_discounts }];
       });
     } catch (error) {
       setError(error.message);
@@ -103,11 +105,11 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
     setBusy(true);
     try {
       const records = await Promise.all([...new Set(cart.map((row) => row.product.id))].map(async (id) => {
-        const { pricing } = await api(`/fefo/${id}`);
-        return [id, pricing];
+        const { pricing, buyer_discounts } = await api(`/fefo/${id}`);
+        return [id, { pricing, buyer_discounts }];
       }));
       const quotes = new Map(records);
-      setCart((current) => current.map((row) => ({ ...row, pricing: quotes.get(row.product.id) })));
+      setCart((current) => current.map((row) => ({ ...row, ...quotes.get(row.product.id) })));
     } catch (error) {
       setError(error.message);
     } finally {
@@ -122,10 +124,11 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
     const values = new FormData(event.currentTarget);
     const payload = pending || {
       request_key: operationKey(),
+      buyer_type: buyer,
       items: cart.map((row) => ({
         batch_id: row.batchId,
         quantity: Number(row.quantity),
-        expected_pricing: row.pricing,
+        expected_pricing: priceForBuyer(row, buyer),
         ...(row.product.prescription_register && { prescription: readPrescription(values, row.id) }),
       })),
     };
@@ -134,6 +137,7 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
       const result = await api("/invoices", { method: "POST", body: payload });
       setPending(null);
       setCart([]);
+      setBuyer("customer");
       setInvoice(result.invoice);
       setHistoryPage(1);
       setHistoryVersion((version) => version + 1);
@@ -167,7 +171,7 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
   const totals = cart.reduce((sum, row) => {
     if (!/^[0-9]{1,9}$/.test(row.quantity) || row.pricing.unit_price_minor == null) return sum;
     const gross = BigInt(row.pricing.unit_price_minor) * BigInt(row.quantity);
-    const discount = (gross * BigInt(row.pricing.discount_bps) + 5000n) / 10000n;
+    const discount = (gross * BigInt(row.buyer_discounts[buyer]) + 5000n) / 10000n;
     return { gross: sum.gross + gross, discount: sum.discount + discount };
   }, { gross: 0n, discount: 0n });
   const hasMissingPrice = cart.some((row) => row.pricing.unit_price_minor == null);
@@ -179,6 +183,7 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
         <h2>Checkout</h2>
         <form onSubmit={submit}>
           <fieldset className="checkout-fields" disabled={locked}>
+            <SaleBuyer buyer={buyer} onChange={setBuyer} />
             <div className="checkout-picker">
               <label className="field">
                 <span>Scan or enter product barcode</span>

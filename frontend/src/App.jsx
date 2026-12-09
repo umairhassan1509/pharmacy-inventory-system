@@ -16,6 +16,8 @@ import {
   X,
   Download,
   Bell,
+  Clock3,
+  TrendingDown,
 } from "lucide-react";
 import { api } from "./api";
 import Auth from "./Auth";
@@ -41,6 +43,8 @@ export default function App() {
   const [user, setUser] = useState(null),
     [initial, setInitial] = useState(true),
     [page, setPage] = useState("dashboard");
+  const [overviewPanel, setOverviewPanel] = useState(null);
+  const [splashReady, setSplashReady] = useState(false);
   const [data, setData] = useState(null),
     [medicines, setMedicines] = useState([]),
     [batches, setBatches] = useState([]),
@@ -64,6 +68,7 @@ export default function App() {
   function returnToSignIn() {
     setUser(null);
     setPage("dashboard");
+    setOverviewPanel(null);
     setModal(null);
     setReceiving(false);
     setMobile(false);
@@ -71,6 +76,11 @@ export default function App() {
     setError("");
     setData(null);
   }
+  useEffect(() => {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timer = window.setTimeout(() => setSplashReady(true), reduced ? 0 : 900);
+    return () => window.clearTimeout(timer);
+  }, []);
   useEffect(() => {
     api("/auth/session")
       .then((r) => setUser(r.user))
@@ -133,6 +143,7 @@ export default function App() {
     canReport = user && ["admin", "manager"].includes(user.role);
   function navigate(p) {
     setPage(p);
+    setOverviewPanel(null);
     setReceiving(false);
     setMobile(false);
     setQuery("");
@@ -173,8 +184,13 @@ export default function App() {
     setRefresh((r) => r + 1);
     setNotice(modal.type === "sale" ? saleNotice(result) : "Record saved successfully.");
   }
-  if (initial)
-    return <div className="startup">Opening Pharmacy Inventory…</div>;
+  if (initial || !splashReady)
+    return (
+      <div className="startup" role="status" aria-label="Opening Pharmacy Inventory">
+        <img src="/pharmacy-logo.webp" alt="" width="128" height="128" />
+        <span>Pharmacy Inventory</span>
+      </div>
+    );
   if (!user)
     return (
       <Auth
@@ -204,7 +220,7 @@ export default function App() {
             navigate("dashboard");
           }}
         >
-          <img className="brand-mark" src="/pharmacy.svg" alt="" />
+          <img className="brand-mark" src="/pharmacy-logo.webp" alt="" />
           <span>Pharmacy</span>
         </a>
         <button
@@ -273,6 +289,21 @@ export default function App() {
           >
             <Menu />
           </button>
+          {page === "dashboard" && (
+            <div className="overview-actions">
+              {[
+                ["expiry", "Expiry watch", Clock3],
+                ["stock", "Low stock", TrendingDown],
+              ].map(([id, label, Icon]) => (
+                <button className="button outline" key={id} type="button" disabled={!data}
+                  aria-expanded={overviewPanel === id}
+                  aria-controls={overviewPanel === id ? "overview-details" : undefined}
+                  onClick={() => setOverviewPanel((current) => current === id ? null : id)}>
+                  <Icon size={16} aria-hidden="true" /> {label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="topbar-tools">
             {page === "dashboard" && (canReceive || canSell) && (
               <div className="button-row">
@@ -354,7 +385,7 @@ export default function App() {
             </p>
           )}
           {page === "dashboard" && (
-            <Dashboard data={data} onNavigate={navigate} />
+            <Dashboard data={data} onNavigate={navigate} activePanel={overviewPanel} />
           )}
           {page === "medicines" && (
             <MedicineLookup key={refresh} canFindAlternatives={user.role === "admin"} />

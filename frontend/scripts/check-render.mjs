@@ -30,12 +30,11 @@ try {
     alerts: [],
     low_stock: [],
   };
-  assert.match(
-    renderToString(
-      React.createElement(Dashboard, { data, user: { role: "admin" } }),
-    ),
-    /Expiry watch/,
-  );
+  const overview = (activePanel) =>
+    renderToString(React.createElement(Dashboard, { data, activePanel }));
+  assert.doesNotMatch(overview(), /Expiry watch|Low stock/);
+  assert.match(overview("expiry"), /No batches need expiry review/);
+  assert.match(overview("stock"), /No products are below their stock minimum/);
   assert.match(
     renderToString(
       React.createElement(Form, {
