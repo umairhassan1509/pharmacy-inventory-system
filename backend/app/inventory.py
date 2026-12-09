@@ -39,6 +39,7 @@ def stock_match(medicine, quantity):
     return {
         "id": medicine.id,
         "name": medicine.name,
+        "brand": medicine.brand,
         "generic_name": medicine.generic_name,
         "strength": medicine.strength,
         "dosage_form": medicine.dosage_form,
@@ -63,9 +64,6 @@ def lookup_medicines():
     query = lookup_key(text(request.args, "q", 200))
     if mode not in ("medicine", "condition", "generic"):
         abort(400, "Choose medicine name, generic name, or disease name.")
-    if mode in ("medicine", "generic") and g.user.role != "admin":
-        abort(403, "Only the administrator can look up generic stock matches.")
-
     rows = list(db.session.execute(medicine_stock().order_by(Medicine.name, Medicine.id)))
     if mode == "condition":
         return jsonify(
@@ -78,21 +76,20 @@ def lookup_medicines():
     if mode == "generic":
         return jsonify(medicines=[
             stock_match(med, quantity) for med, quantity in rows
-            if quantity > 0 and lookup_key(med.generic_name) == query
+            if all(term in lookup_key(med.generic_name) for term in query.split())
         ])
 
     matches = []
     for med, quantity in rows:
-        if query not in (
-            lookup_key(med.name),
-            lookup_key(f"{med.name} {med.strength}"),
-            lookup_key(med.brand),
-            lookup_key(f"{med.brand or ''} {med.name}"),
-        ):
+        name = f"{med.brand or ''} {med.name}"
+        exact = query in {lookup_key(value) for value in (
+            name, med.name, med.brand, f"{name} {med.strength}", f"{med.name} {med.strength}", med.barcode,
+        )}
+        if not exact and not all(term in lookup_key(f"{name} {med.strength}") for term in query.split()):
             continue
         key = product_key(med)
         alternatives = []
-        if not quantity and key is not None:
+        if exact and not quantity and key is not None and g.user.role == "admin":
             alternatives = [
                 stock_match(candidate, stock)
                 for candidate, stock in rows

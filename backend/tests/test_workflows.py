@@ -353,7 +353,8 @@ def test_medicine_lookup_matches_only_recorded_formulation_in_usable_stock(clien
         assert response.status_code == 200
         return response.json["medicines"]
 
-    assert search("Request") == []
+    partial, = search("Request")
+    assert partial["id"] == requested and partial["alternatives"] == []
     result, = search("  REQUESTED Brand   10 MG ")
     assert result["id"] == requested
     assert result["generic_name"] == "Test ingredient"
@@ -382,7 +383,9 @@ def test_condition_lookup_filters_stock_and_inventory_staff_cannot_override_link
     response = staff.get("/api/medicines/lookup", query_string={"mode": "condition", "q": "SECOND  condition"})
     assert response.status_code == 200
     assert [(row["id"], row["usable_stock"]) for row in response.json["medicines"]] == [(linked, 7)]
-    assert staff.get("/api/medicines/lookup?mode=medicine&q=Linked+product").status_code == 403
+    assert staff.get("/api/medicines/lookup?mode=medicine&q=Linked+product").json["medicines"][0]["id"] == linked
+    generic = staff.get("/api/medicines/lookup?mode=generic&q=test+ingr").json["medicines"]
+    assert any(row["id"] == linked and row["usable_stock"] == 7 for row in generic)
     values = {"name": "Linked product", "category": "Updated category", "strength": "10 mg", "minimum_stock": 3}
     assert staff.put(f"/api/medicines/{linked}", headers=staff_headers, json=values).status_code == 200
     assert staff.put(f"/api/medicines/{linked}", headers=staff_headers, json={**values, "strength": "20 mg"}).status_code == 403
@@ -664,3 +667,36 @@ def test_dashboard_tracks_net_sales_stock_alerts_and_recent_activity(app, client
     inventory = app.test_client()
     login(inventory, "inventory")
     assert inventory.get("/api/dashboard").json["sales_summary"] is None
+
+
+
+def test_catalog_and_practice_stock_use_real_names_without_changing_live_stock(app, client):
+    from app.practice import PRACTICE_COUNT, seed_practice_inventory
+
+    login(client)
+    overview = client.get("/api/dashboard").json
+    assert overview["reference_medicines"] == 25188 and overview["usable_units"] == 0
+    assert not overview["practice_inventory"]
+    for mode, query in (("medicine", "Panadol"), ("generic", "Paracetamol"), ("condition", "Fever")):
+        result = client.get("/api/medicine-registry", query_string={"mode": mode, "q": query})
+        assert result.status_code == 200
+        assert any("panadol" in row["name"].casefold() for row in result.json["products"]) or (
+            mode == "generic" and all("paracetamol" in row["composition"].casefold() for row in result.json["products"])
+        )
+    assert client.get("/api/medicine-registry?mode=condition&q=Invented+indication").json["total"] == 0
+
+    with app.app_context():
+        with pytest.raises(RuntimeError):
+            seed_practice_inventory()
+        assert db.session.scalar(db.select(db.func.count(Medicine.id))) == 0
+        app.config["PRACTICE_INVENTORY"] = True
+        seed_practice_inventory()
+        seed_practice_inventory()
+        assert db.session.scalar(db.select(db.func.count(Medicine.id))) == PRACTICE_COUNT
+        assert db.session.scalar(db.select(db.func.count(Batch.id))) == PRACTICE_COUNT
+        assert db.session.scalar(db.select(Medicine.id).where(Medicine.name.like("Demo Medicine %"))) is None
+
+    overview = client.get("/api/dashboard").json
+    assert overview["practice_inventory"] and overview["usable_units"] > PRACTICE_COUNT
+    result = client.get("/api/medicines/lookup?mode=condition&q=Fever").json["medicines"]
+    assert any(row["name"] == "Panadol Tablet" and row["usable_stock"] > 0 for row in result)

@@ -1,12 +1,13 @@
 import csv
 import io
 from datetime import date, datetime, time, timedelta, timezone
-from flask import Blueprint, Response, abort, g, jsonify, request
+from flask import Blueprint, Response, abort, current_app, g, jsonify, request
 from sqlalchemy.orm import joinedload
 from .extensions import db
 from .models import Batch, Invoice, Medicine, Movement, Sale
 from .pricing import display_amount, sale_amounts, sale_tax_amounts
 from .security import roles_required
+from .registry import registration_records
 from .services import batch_dict, medicine_rows
 
 reports = Blueprint("reports", __name__, url_prefix="/api")
@@ -44,6 +45,8 @@ def dashboard():
     )
     return jsonify(
         medicine_count=len({m["family_key"] for m in medicines}),
+        reference_medicines=len(registration_records()),
+        practice_inventory=current_app.config.get("PRACTICE_INVENTORY", False),
         usable_units=sum(m["usable_stock"] for m in medicines),
         low_stock_count=len({m["family_key"] for m in medicines if m["low_stock"]}),
         near_expiry_count=sum(b["status"] == "near_expiry" for b in batches),

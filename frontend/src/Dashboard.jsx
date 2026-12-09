@@ -16,6 +16,12 @@ export default function Dashboard({ data, onNavigate, activePanel }) {
   ];
   return (
     <>
+      {typeof data.reference_medicines === "number" && (
+        <div className="panel catalog-overview">
+          <div><strong>{data.reference_medicines.toLocaleString()}</strong> medicines in the searchable catalog</div>
+          <button className="text-button" type="button" onClick={() => onNavigate("medicines")}>Find medicines</button>
+        </div>
+      )}
       <section className="stats-grid">
         {stats.map(([name, value, Icon, color]) => (
           <article className="stat" key={name}>
@@ -24,6 +30,7 @@ export default function Dashboard({ data, onNavigate, activePanel }) {
             </span>
             <p>{name}</p>
             <strong>{value.toLocaleString()}</strong>
+            {name === "Usable units" && value === 0 && <small>No unexpired stock recorded</small>}
           </article>
         ))}
       </section>

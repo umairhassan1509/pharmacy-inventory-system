@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Pencil } from "lucide-react";
 import { Empty, Table } from "./components/UI";
 
@@ -21,11 +22,18 @@ export function catalogGroups(medicines, query) {
   ).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+const PAGE_SIZE = 25;
+
 export default function Catalog({ groups, query, emptyMessage, onEdit, onAdd }) {
+  const [requestedPage, setPage] = useState(1);
+  const pages = Math.ceil(groups.length / PAGE_SIZE);
+  const page = Math.min(requestedPage, pages);
+  const first = (page - 1) * PAGE_SIZE;
   if (!groups.length)
     return <Empty text={emptyMessage || (query.trim() ? "No catalog entries match this search." : "Add a medicine or product to begin tracking stock.")} />;
 
-  return groups.map(({ key, name, brand, family, category, variants }) => (
+  return <>
+    {groups.slice(first, first + PAGE_SIZE).map(({ key, name, brand, family, category, variants }) => (
     <details className="catalog-family" key={key} open={Boolean(query.trim()) || variants.length === 1}>
       <summary>
         <strong>{name}</strong>
@@ -64,5 +72,13 @@ export default function Catalog({ groups, query, emptyMessage, onEdit, onAdd }) 
         </button>
       )}
     </details>
-  ));
+    ))}
+    {pages > 1 && <div className="pagination">
+      <button className="button outline" type="button" disabled={page <= 1}
+        onClick={() => setPage(page - 1)}>Previous</button>
+      <span>Page {page} of {pages}</span>
+      <button className="button outline" type="button" disabled={page >= pages}
+        onClick={() => setPage(page + 1)}>Next</button>
+    </div>}
+  </>;
 }

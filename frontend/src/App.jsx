@@ -25,7 +25,6 @@ import Dashboard from "./Dashboard";
 import Catalog, { catalogGroups } from "./Catalog";
 import PrescriptionRegister from "./PrescriptionRegister";
 import MedicineLookup from "./MedicineLookup";
-import MedicineRegistry from "./MedicineRegistry";
 import RecordForm from "./Forms";
 import Checkout from "./Checkout";
 import { Badge, Empty, ErrorMessage, Table } from "./components/UI";
@@ -213,8 +212,7 @@ export default function App() {
   const groups = page === "medicines"
     ? catalogGroups(catalogStock === "out" ? medicines.filter((medicine) => medicine.usable_stock === 0) : medicines, query)
     : [];
-  const pageTitle = page === "lookup" ? "Medicine lookup" : navigation.find(([id]) => id === page)?.[1];
-  const selectedPage = page === "lookup" ? "medicines" : page;
+  const pageTitle = navigation.find(([id]) => id === page)?.[1];
   const formTitle = modal && {
     medicine: modal.record ? "Edit product" : (modal.brand || modal.family) ? "Add variant" : "Add product",
     sale: modal.prescriptionOnly ? "Record prescription" : "Record sale",
@@ -262,8 +260,8 @@ export default function App() {
             .map(([id, label, Icon]) => (
               <button
                 key={id}
-                className={selectedPage === id && modal?.type !== "settings" ? "active" : ""}
-                aria-current={selectedPage === id && modal?.type !== "settings" ? "page" : undefined}
+                className={page === id && modal?.type !== "settings" ? "active" : ""}
+                aria-current={page === id && modal?.type !== "settings" ? "page" : undefined}
                 onClick={() => navigate(id)}
               >
                 <Icon size={19} />
@@ -355,9 +353,6 @@ export default function App() {
                 <Plus size={17} /> Add product
               </button>
             )}
-            {page === "lookup" && !modal && (
-              <button className="button outline" onClick={() => navigate("medicines")}>Back to medicines</button>
-            )}
             {receiving && (
               <button className="button outline" onClick={() => navigate("batches")}>Back to batches</button>
             )}
@@ -399,6 +394,9 @@ export default function App() {
           aria-label={formTitle || pageTitle}
         >
           <ErrorMessage error={error} />
+          {data?.practice_inventory && (
+            <p className="practice-notice" role="status">Practice inventory · Sample quantities and prices</p>
+          )}
           {notice && (
             <div className="success" role="status">
               {notice}
@@ -420,20 +418,13 @@ export default function App() {
           {page === "dashboard" && (
             <Dashboard data={data} onNavigate={navigate} activePanel={overviewPanel} />
           )}
-          {page === "medicines" && (
-            <div className="catalog-tools">
-              <button className="button outline" onClick={() => navigate("lookup")}>
-                <Search size={17} /> Medicine lookup &amp; reference catalog
-              </button>
-            </div>
-          )}
-          {page === "lookup" && (
-            <>
-              <MedicineLookup key={refresh} canFindAlternatives={user.role === "admin"} />
-              <MedicineRegistry onAdd={canReceive ? (product) => setModal({
-                type: "medicine", category: "Medicine", referenceProduct: product,
-              }) : undefined} />
-            </>
+          {page === "medicines" && catalogStock !== "out" && (
+            <MedicineLookup key={refresh} onAdd={canReceive ? (product) => setModal({
+              type: "medicine", category: "Medicine", referenceProduct: product,
+            }) : undefined} onEdit={canReceive ? (id) => {
+              const record = medicines.find((medicine) => medicine.id === id);
+              if (record) setModal({ type: "medicine", record });
+            } : undefined} />
           )}
           {page === "batches" && canReceive && receiving && (
             <section className="panel receiving-panel" aria-labelledby="receiving-title">
@@ -454,6 +445,7 @@ export default function App() {
           )}
           {["medicines", "batches"].includes(page) && (
             <section className="panel">
+              {page === "medicines" && <header className="panel-header"><h2>Your inventory</h2></header>}
               {page === "batches" && receiving && (
                 <header className="panel-header batch-list-header"><h2>Existing batches</h2></header>
               )}
@@ -461,7 +453,7 @@ export default function App() {
                 <label className="search">
                   <Search size={18} />
                   <input
-                    aria-label="Search inventory"
+                    aria-label={page === "medicines" ? "Filter your inventory" : "Search batches"}
                     placeholder={
                       page === "medicines"
                         ? "Search brand, product, or barcode…"
@@ -509,6 +501,7 @@ export default function App() {
               </div>
               {page === "medicines" ? (
                 <Catalog
+                  key={`${catalogStock}:${query}`}
                   groups={groups}
                   query={query}
                   emptyMessage={catalogStock === "out" && "No out-of-stock products match this view."}

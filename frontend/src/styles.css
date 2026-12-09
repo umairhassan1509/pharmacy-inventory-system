@@ -1808,3 +1808,37 @@ th {
   min-width: 4.6rem;
   font-weight: 600;
 }
+
+.catalog-overview {
+  padding: 0.7rem 0.95rem;
+  margin-bottom: 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+  color: var(--muted);
+}
+.catalog-overview strong {
+  color: #14263c;
+}
+.stat small {
+  display: block;
+  color: var(--muted);
+  margin-top: 0.2rem;
+}
+.practice-notice {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.8rem;
+  color: #664115;
+  background: #fff3da;
+  border: 1px solid #ecd9ad;
+  border-radius: 8px;
+}
+.lookup-results .table-scroll {
+  max-height: min(45vh, 28rem);
+}
+.lookup-results thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}

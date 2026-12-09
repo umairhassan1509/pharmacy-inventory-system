@@ -172,10 +172,10 @@ Use **Settings → Download database backup** as administrator. Keep the SQL bac
 
 ### Pakistan medicine catalog
 
-Open **Medicines → Pakistan medicine catalog** to browse 25,188 historical product entries from the DRAP workbook covering April 2018 to June 2023. Search by registered product name, ingredient, registration holder or registration number. The catalog ships with the application and is available offline. See [data provenance](backend/app/data/README.md).
+Open **Medicines** and choose **Medicine name**, **Generic name**, or **Disease name**. Search results show the pharmacy’s inventory and matching catalog listings on the same screen. The 25,188 bundled DRAP entries are available offline. Disease search uses indications recorded in the pharmacy’s inventory and the small set of catalog entries with independently verified indications. See [data provenance](backend/app/data/README.md).
 
-Select **Add product** to open an inventory entry prefilled with the registered name and, for administrators, available composition. Verify the current registration, strength, units, barcode and local price against the physical pack before receiving stock. Catalog results carry no automatic inventory quantities, batch dates or sale prices.
+Select **Add product** on a catalog result and verify the product’s strength, barcode and local prices against the physical pack. Receive its batch to update the **Usable units** count. The dashboard displays the searchable catalog count and the pharmacy’s stock count separately.
 
-The upgrade archives previously generated sample products and batches in operational views. Past receipts and stock movement records remain readable.
+Open **Pharmacy Inventory Practice** from the Windows Start menu to test the full workflow with 1,000 named catalog products and sample batches. This uses separate local data and login. Existing trial history remains accessible there. The regular app continues to use the pharmacy’s original database. Past receipts and stock movements remain readable.
 
 To build from source on Windows x64 with Python 3.12, Node.js 22, Inno Setup 6, and internet access, run ./desktop/build.ps1 in PowerShell. The installer is written to desktop/release/PharmacyInventorySetup.exe. Internet access is used to assemble the installer on the build machine. The installer carries the files needed on the pharmacy PC.
