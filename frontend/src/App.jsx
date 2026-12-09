@@ -59,6 +59,7 @@ export default function App() {
   const [query, setQuery] = useState(""),
     [status, setStatus] = useState(""),
     [stock, setStock] = useState(""),
+    [catalogStock, setCatalogStock] = useState(""),
     [kind, setKind] = useState("stock"),
     [historyPage, setHistoryPage] = useState(1),
     [dates, setDates] = useState({ from: "", to: "" });
@@ -141,9 +142,13 @@ export default function App() {
   const canReceive = user && ["admin", "inventory"].includes(user.role),
     canSell = user && ["admin", "pharmacist"].includes(user.role),
     canReport = user && ["admin", "manager"].includes(user.role);
-  function navigate(p) {
+  function navigate(p, { expiry = "", batchStock = "", productStock = "" } = {}) {
     setPage(p);
     setOverviewPanel(null);
+    setStatus(expiry);
+    setStock(batchStock);
+    setCatalogStock(productStock);
+    setHistoryPage(1);
     setReceiving(false);
     setMobile(false);
     setQuery("");
@@ -152,8 +157,6 @@ export default function App() {
   }
   function openReceiving() {
     navigate("batches");
-    setStatus("");
-    setStock("");
     setReceiving(true);
   }
   async function logout() {
@@ -201,7 +204,9 @@ export default function App() {
         }}
       />
     );
-  const groups = page === "medicines" ? catalogGroups(medicines, query) : [];
+  const groups = page === "medicines"
+    ? catalogGroups(catalogStock === "out" ? medicines.filter((medicine) => medicine.usable_stock === 0) : medicines, query)
+    : [];
   const prescriptionMedicines = medicines.filter((medicine) => medicine.prescription_register);
   const filteredBatches = batches.filter(
     (b) =>
@@ -220,7 +225,6 @@ export default function App() {
             navigate("dashboard");
           }}
         >
-          <img className="brand-mark" src="/pharmacy-logo.webp" alt="" />
           <span>Pharmacy</span>
         </a>
         <button
@@ -351,10 +355,7 @@ export default function App() {
             </span>
             <button
               className="notification icon-button"
-              onClick={() => {
-                navigate("batches");
-                setStatus("near_expiry");
-              }}
+              onClick={() => navigate("batches", { expiry: "near_expiry" })}
               aria-label="View near-expiry batches"
             >
               <Bell size={20} />
@@ -426,6 +427,13 @@ export default function App() {
                     onChange={(e) => setQuery(e.target.value)}
                   />
                 </label>
+                {page === "medicines" && (
+                  <select aria-label="Product stock" value={catalogStock}
+                    onChange={(event) => setCatalogStock(event.target.value)}>
+                    <option value="">All products</option>
+                    <option value="out">Out of stock</option>
+                  </select>
+                )}
                 {page === "batches" && (
                   <>
                     <select
@@ -460,6 +468,7 @@ export default function App() {
                 <Catalog
                   groups={groups}
                   query={query}
+                  emptyMessage={catalogStock === "out" && "No out-of-stock products match this view."}
                   onEdit={canReceive ? (record) => setModal({ type: "medicine", record }) : undefined}
                   onAdd={canReceive ? (brand, category) => setModal({ type: "medicine", brand, category }) : undefined}
                 />

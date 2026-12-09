@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from uuid import uuid4
 import pytest
 from app import create_app
@@ -593,3 +593,48 @@ def test_checkout_rolls_back_if_a_later_line_has_insufficient_stock(client):
     assert client.get("/api/invoices").json["invoices"] == []
     assert [row["quantity"] for row in client.get("/api/batches").json["batches"]] == [2, 2]
     assert client.get("/api/reports?kind=sales").json["rows"] == []
+
+
+def test_dashboard_tracks_net_sales_stock_alerts_and_recent_activity(app, client):
+    headers = login(client)
+    product = lookup_product(client, headers, "In stock", unit_price="100.00")
+    batch = receipt(client, headers, product).json["id"]
+    no_usable_stock = lookup_product(client, headers, "Expired stock")
+    receipt(client, headers, no_usable_stock, offset=-1)
+    quote = client.get(f"/api/fefo/{product}").json["pricing"]
+    bill = client.post("/api/invoices", headers=headers, json={
+        "request_key": str(uuid4()), "buyer_type": "shopkeeper", "items": [{
+            "batch_id": batch, "quantity": 1,
+            "expected_pricing": {**quote, "discount_bps": 2000},
+        }],
+    })
+    assert bill.status_code == 201
+    sale = client.post("/api/sales", headers=headers, json={
+        "batch_id": batch, "quantity": 1, "request_key": str(uuid4()),
+    })
+    assert sale.status_code == 201
+    yesterday = date.today() - timedelta(days=1)
+    with app.app_context():
+        db.session.get(Sale, sale.json["id"]).created_at = (
+            datetime.combine(yesterday, time(12)).astimezone(timezone.utc)
+        )
+        db.session.commit()
+
+    overview = client.get("/api/dashboard").json
+    assert overview["out_of_stock_count"] == 1
+    assert overview["expired_count"] == 1
+    assert overview["sold_today"] == 1
+    assert overview["sales_summary"]["bills_today"] == 1
+    days = overview["sales_summary"]["days"]
+    assert len(days) == 7
+    assert days[-2:] == [
+        {"date": yesterday.isoformat(), "net_pkr": "100.00"},
+        {"date": date.today().isoformat(), "net_pkr": "80.00"},
+    ]
+    assert [item["kind"] for item in overview["recent_activity"]] == [
+        "sold", "sold", "received", "received",
+    ]
+    assert all(item["created_at"].endswith("+00:00") for item in overview["recent_activity"])
+    inventory = app.test_client()
+    login(inventory, "inventory")
+    assert inventory.get("/api/dashboard").json["sales_summary"] is None
