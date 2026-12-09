@@ -4,6 +4,7 @@ from tempfile import TemporaryFile
 from flask import Blueprint, abort, current_app, g, jsonify, send_file
 from .extensions import db, password_hasher
 from .models import Settings, User
+from .pricing import TAX_FIELDS, display_amount, hundredths
 from .security import ROLES, roles_required
 from .validation import body, integer, text
 
@@ -72,11 +73,18 @@ def settings():
     if request.method == "PUT":
         data = body()
         if "discount_percent" in data:
-            abort(400, "The discount is set by the sale's buyer type.")
+            abort(400, "Sale prices are set per product.")
         value.near_expiry_days = integer(data, "near_expiry_days", 1, 365)
         value.reorder_days = integer(data, "reorder_days", 1, 365)
+        for status, field in TAX_FIELDS.items():
+            key = f"{status}_tax_percent"
+            if key in data:
+                rate = data[key]
+                setattr(value, field, None if rate in (None, "") else hundredths(rate, "Tax rate", 10_000))
         db.session.commit()
     return jsonify(
+        **{f"{status}_tax_percent": display_amount(getattr(value, field))
+           for status, field in TAX_FIELDS.items()},
         near_expiry_days=value.near_expiry_days,
         reorder_days=value.reorder_days,
         backup_available=callable(current_app.config.get("DESKTOP_BACKUP")),

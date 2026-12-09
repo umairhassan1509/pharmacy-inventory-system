@@ -5,7 +5,7 @@ from flask import Blueprint, Response, abort, g, jsonify, request
 from sqlalchemy.orm import joinedload
 from .extensions import db
 from .models import Batch, Invoice, Medicine, Movement, Sale
-from .pricing import display_amount, sale_amounts
+from .pricing import display_amount, sale_amounts, sale_tax_amounts
 from .security import roles_required
 from .services import batch_dict, medicine_rows
 
@@ -15,7 +15,7 @@ reports = Blueprint("reports", __name__, url_prefix="/api")
 @reports.get("/dashboard")
 @roles_required()
 def dashboard():
-    medicines = medicine_rows()
+    medicines = medicine_rows(include_family=True)
     batches = [
         batch_dict(b)
         for b in db.session.scalars(
@@ -43,13 +43,13 @@ def dashboard():
         .limit(4)
     )
     return jsonify(
-        medicine_count=len(medicines),
+        medicine_count=len({m["family_key"] for m in medicines}),
         usable_units=sum(m["usable_stock"] for m in medicines),
-        low_stock_count=sum(m["low_stock"] for m in medicines),
+        low_stock_count=len({m["family_key"] for m in medicines if m["low_stock"]}),
         near_expiry_count=sum(b["status"] == "near_expiry" for b in batches),
         expired_count=sum(b["status"] == "expired" for b in batches),
         sold_today=int(sold),
-        out_of_stock_count=sum(m["usable_stock"] == 0 for m in medicines),
+        out_of_stock_count=len({m["family_key"] for m in medicines if m["usable_stock"] == 0}),
         sales_summary=sales_summary(today) if g.user.role in ("admin", "manager") else None,
         recent_activity=[
             {
@@ -192,6 +192,7 @@ def report():
                 invoice_number=s.invoice_id,
                 created_at=s.created_at.isoformat(),
                 **sale_amounts(s),
+                **sale_tax_amounts(s),
             )
             for s in db.session.scalars(stmt)
         ]

@@ -9,10 +9,10 @@ import { Badge } from "./components/UI";
 export default function Dashboard({ data, onNavigate, activePanel }) {
   if (!data) return <p className="loading">Loading your stock overview…</p>;
   const stats = [
-    ["Medicines", data.medicine_count, Package, "blue"],
+    ["Product families", data.medicine_count, Package, "blue"],
     ["Usable units", data.usable_units, Layers, "green"],
     ["Near-expiry batches", data.near_expiry_count, Clock3, "orange"],
-    ["Low-stock medicines", data.low_stock_count, TrendingDown, "purple"],
+    ["Low-stock families", data.low_stock_count, TrendingDown, "purple"],
   ];
   return (
     <>
@@ -100,7 +100,7 @@ function OverviewPanels({ data, onNavigate }) {
             <ArrowRight size={16} aria-hidden="true" />
           </button>
           <button type="button" onClick={() => onNavigate("medicines", { productStock: "out" })}>
-            <span>Out-of-stock products</span>
+            <span>Families with out-of-stock variants</span>
             <strong>{data.out_of_stock_count.toLocaleString()}</strong>
             <ArrowRight size={16} aria-hidden="true" />
           </button>

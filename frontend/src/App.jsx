@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   LayoutDashboard,
   Package,
@@ -28,7 +28,7 @@ import MedicineLookup from "./MedicineLookup";
 import MedicineRegistry from "./MedicineRegistry";
 import RecordForm from "./Forms";
 import Checkout from "./Checkout";
-import { Badge, Empty, ErrorMessage, Modal, Table } from "./components/UI";
+import { Badge, Empty, ErrorMessage, Table } from "./components/UI";
 
 const navigation = [
   ["dashboard", "Overview", LayoutDashboard],
@@ -44,6 +44,7 @@ export default function App() {
   const [user, setUser] = useState(null),
     [initial, setInitial] = useState(true),
     [page, setPage] = useState("dashboard");
+  const pageHeading = useRef(null);
   const [overviewPanel, setOverviewPanel] = useState(null);
   const [splashReady, setSplashReady] = useState(false);
   const [data, setData] = useState(null),
@@ -143,8 +144,12 @@ export default function App() {
   const canReceive = user && ["admin", "inventory"].includes(user.role),
     canSell = user && ["admin", "pharmacist"].includes(user.role),
     canReport = user && ["admin", "manager"].includes(user.role);
+  useEffect(() => {
+    if (modal || receiving) pageHeading.current?.focus();
+  }, [modal, receiving]);
   function navigate(p, { expiry = "", batchStock = "", productStock = "" } = {}) {
     setPage(p);
+    setModal(null);
     setOverviewPanel(null);
     setStatus(expiry);
     setStock(batchStock);
@@ -180,11 +185,11 @@ export default function App() {
       ? `Sale recorded. Prescription register entry #${result.register_number}.`
       : "Sale recorded and stock updated.";
     return result.pricing
-      ? `${receipt} Total PKR ${result.pricing.total_pkr} after ${result.pricing.discount_percent}% discount.`
+      ? `${receipt} Total PKR ${result.pricing.amount_payable_pkr ?? result.pricing.total_pkr}.`
       : receipt;
   }
   function saved(result) {
-    setModal(null);
+    closeForm();
     setRefresh((r) => r + 1);
     setNotice(modal.type === "sale" ? saleNotice(result) : "Record saved successfully.");
   }
@@ -208,6 +213,19 @@ export default function App() {
   const groups = page === "medicines"
     ? catalogGroups(catalogStock === "out" ? medicines.filter((medicine) => medicine.usable_stock === 0) : medicines, query)
     : [];
+  const pageTitle = page === "lookup" ? "Medicine lookup" : navigation.find(([id]) => id === page)?.[1];
+  const selectedPage = page === "lookup" ? "medicines" : page;
+  const formTitle = modal && {
+    medicine: modal.record ? "Edit product" : (modal.brand || modal.family) ? "Add variant" : "Add product",
+    sale: modal.prescriptionOnly ? "Record prescription" : "Record sale",
+    adjust: "Adjust stock",
+    user: modal.record ? "Manage team member" : "Add team member",
+    settings: "Settings",
+  }[modal.type];
+  function closeForm() {
+    setModal(null);
+    requestAnimationFrame(() => pageHeading.current?.focus());
+  }
   const prescriptionMedicines = medicines.filter((medicine) => medicine.prescription_register);
   const filteredBatches = batches.filter(
     (b) =>
@@ -244,7 +262,8 @@ export default function App() {
             .map(([id, label, Icon]) => (
               <button
                 key={id}
-                className={page === id ? "active" : ""}
+                className={selectedPage === id && modal?.type !== "settings" ? "active" : ""}
+                aria-current={selectedPage === id && modal?.type !== "settings" ? "page" : undefined}
                 onClick={() => navigate(id)}
               >
                 <Icon size={19} />
@@ -257,7 +276,8 @@ export default function App() {
         </nav>
         <div className="sidebar-bottom">
           {user.role === "admin" && (
-            <button onClick={openSettings}>
+            <button onClick={openSettings} className={modal?.type === "settings" ? "active" : ""}
+              aria-current={modal?.type === "settings" ? "page" : undefined}>
               <Settings size={18} />
               Settings
             </button>
@@ -286,7 +306,7 @@ export default function App() {
           aria-label="Close navigation"
         />
       )}
-      <div className={page === "dashboard" ? "workspace overview-workspace" : "workspace"}>
+      <div className={page === "dashboard" && !modal ? "workspace overview-workspace" : "workspace"}>
         <header className="topbar">
           <button
             className="mobile-toggle icon-button"
@@ -295,7 +315,10 @@ export default function App() {
           >
             <Menu />
           </button>
-          {page === "dashboard" && (
+          <h1 className="page-title" ref={pageHeading} tabIndex={-1}>
+            {formTitle || (receiving ? "Receive stock" : pageTitle)}
+          </h1>
+          {page === "dashboard" && !modal && (
             <div className="overview-actions">
               {[
                 ["expiry", "Expiry watch", Clock3],
@@ -311,7 +334,7 @@ export default function App() {
             </div>
           )}
           <div className="topbar-tools">
-            {page === "dashboard" && (canReceive || canSell) && (
+            {page === "dashboard" && !modal && (canReceive || canSell) && (
               <div className="button-row">
                 {canReceive && (
                   <button className="button" onClick={openReceiving} disabled={!data}>
@@ -327,23 +350,29 @@ export default function App() {
                 )}
               </div>
             )}
-            {page === "medicines" && canReceive && (
+            {page === "medicines" && canReceive && !modal && (
               <button className="button" onClick={() => setModal({ type: "medicine" })}>
                 <Plus size={17} /> Add product
               </button>
             )}
-            {page === "batches" && canReceive && !receiving && (
+            {page === "lookup" && !modal && (
+              <button className="button outline" onClick={() => navigate("medicines")}>Back to medicines</button>
+            )}
+            {receiving && (
+              <button className="button outline" onClick={() => navigate("batches")}>Back to batches</button>
+            )}
+            {page === "batches" && canReceive && !receiving && !modal && (
               <button className="button" onClick={openReceiving} disabled={!data}>
                 <Plus size={17} /> Receive stock
               </button>
             )}
-            {page === "prescriptions" && canSell && (
+            {page === "prescriptions" && canSell && !modal && (
               <button className="button" disabled={!data}
                 onClick={() => setModal({ type: "sale", prescriptionOnly: true })}>
                 <Plus size={17} /> Record prescription
               </button>
             )}
-            {page === "users" && (
+            {page === "users" && !modal && (
               <button className="button" onClick={() => setModal({ type: "user" })}>
                 <Plus size={17} /> Add team member
               </button>
@@ -366,8 +395,8 @@ export default function App() {
           </div>
         </header>
         <main
-          className={page === "dashboard" ? "main-content overview-content" : "main-content"}
-          aria-label={navigation.find(([id]) => id === page)?.[1]}
+          className={page === "dashboard" && !modal ? "main-content overview-content" : "main-content"}
+          aria-label={formTitle || pageTitle}
         >
           <ErrorMessage error={error} />
           {notice && (
@@ -387,15 +416,23 @@ export default function App() {
               Updating workspace…
             </p>
           )}
+          <div hidden={!!modal} className="page-content">
           {page === "dashboard" && (
             <Dashboard data={data} onNavigate={navigate} activePanel={overviewPanel} />
           )}
           {page === "medicines" && (
+            <div className="catalog-tools">
+              <button className="button outline" onClick={() => navigate("lookup")}>
+                <Search size={17} /> Medicine lookup &amp; reference catalog
+              </button>
+            </div>
+          )}
+          {page === "lookup" && (
             <>
+              <MedicineLookup key={refresh} canFindAlternatives={user.role === "admin"} />
               <MedicineRegistry onAdd={canReceive ? (product) => setModal({
                 type: "medicine", category: "Medicine", referenceProduct: product,
               }) : undefined} />
-              <MedicineLookup key={refresh} canFindAlternatives={user.role === "admin"} />
             </>
           )}
           {page === "batches" && canReceive && receiving && (
@@ -466,9 +503,8 @@ export default function App() {
                 )}
                 <span className="result-count">
                   {page === "medicines"
-                    ? groups.length
-                    : filteredBatches.length}{" "}
-                  records
+                    ? `${groups.length.toLocaleString()} product ${groups.length === 1 ? "family" : "families"} · ${groups.reduce((sum, group) => sum + group.variants.length, 0).toLocaleString()} variants`
+                    : `${filteredBatches.length.toLocaleString()} batches`}
                 </span>
               </div>
               {page === "medicines" ? (
@@ -477,7 +513,7 @@ export default function App() {
                   query={query}
                   emptyMessage={catalogStock === "out" && "No out-of-stock products match this view."}
                   onEdit={canReceive ? (record) => setModal({ type: "medicine", record }) : undefined}
-                  onAdd={canReceive ? (brand, category) => setModal({ type: "medicine", brand, category }) : undefined}
+                  onAdd={canReceive ? (brand, family, category) => setModal({ type: "medicine", brand, family, category }) : undefined}
                 />
               ) : (
                 <Table
@@ -638,13 +674,13 @@ export default function App() {
               </div>
               {report.length ? (
                 <Table
-                  columns={Object.keys(report[0]).map((k) =>
+                  columns={Object.keys(report[0]).filter((key) => key !== "id").map((k) =>
                     k.replaceAll("_", " "),
                   )}
                   rows={report}
                   render={(r) => (
                     <tr key={r.id}>
-                      {Object.entries(r).map(([k, v]) => (
+                      {Object.entries(r).filter(([key]) => key !== "id").map(([k, v]) => (
                         <td key={k}>{v == null ? "—" : String(v)}</td>
                       ))}
                     </tr>
@@ -662,6 +698,7 @@ export default function App() {
           )}
           {page === "users" && (
             <section className="panel">
+              <header className="panel-header"><h2>Team members</h2></header>
               <Table
                 columns={["Team member", "Email", "Role", "Status", "Action"]}
                 rows={users}
@@ -688,31 +725,21 @@ export default function App() {
               />
             </section>
           )}
+          </div>
+          {modal && (
+            <section className="panel detail-page" aria-label={formTitle}>
+              <RecordForm
+                {...modal}
+                canEditLookup={user.role === "admin"}
+                medicines={modal.prescriptionOnly ? prescriptionMedicines : medicines}
+                batches={batches}
+                onSaved={saved}
+                onClose={closeForm}
+              />
+            </section>
+          )}
         </main>
       </div>
-      {modal && (
-        <Modal
-          title={
-            {
-              medicine: modal.record ? "Edit product" : modal.brand ? "Add variant" : "Add product",
-              sale: modal.prescriptionOnly ? "Record prescription" : "Record sale",
-              adjust: "Adjust stock",
-              user: modal.record ? "Manage team member" : "Add team member",
-              settings: "Settings",
-            }[modal.type]
-          }
-          onClose={() => setModal(null)}
-        >
-          <RecordForm
-            {...modal}
-            canEditLookup={user.role === "admin"}
-            medicines={modal.prescriptionOnly ? prescriptionMedicines : medicines}
-            batches={batches}
-            onSaved={saved}
-            onClose={() => setModal(null)}
-          />
-        </Modal>
-      )}
     </div>
   );
 }

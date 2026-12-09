@@ -5,7 +5,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import joinedload
 from .extensions import db
 from .models import Batch, Medicine, Movement
-from .pricing import BUYER_DISCOUNTS, hundredths, pricing_terms
+from .pricing import BUYER_PRICE_FIELDS, buyer_price, hundredths, pricing_terms
 from .security import roles_required
 from .services import batch_dict, medicine_rows, medicine_stock, settings
 from .validation import body, day, integer, request_key, text
@@ -159,13 +159,15 @@ def save_medicine(medicine_id=None):
         lookup_key(name), lookup_key(strength)
     ) != (lookup_key(med.name), lookup_key(med.strength))
     update_lookup_fields(med, data, identity_changed)
-    if "unit_price" in data:
-        if g.user.role != "admin":
-            abort(403, "Only the administrator can set product prices.")
-        price = data["unit_price"]
-        med.unit_price_minor = (
-            None if price in (None, "") else hundredths(price, "Unit price", 999_999_999)
-        )
+    for key, field, label in (
+        ("unit_price", "unit_price_minor", "Sale Price 1"),
+        ("wholesale_price", "wholesale_price_minor", "Sale Price 2"),
+    ):
+        if key in data:
+            if g.user.role != "admin":
+                abort(403, "Only the administrator can set product prices.")
+            price = data[key]
+            setattr(med, field, None if price in (None, "") else hundredths(price, label, 999_999_999))
 
     if "prescription_register" in data:
         if g.user.role != "admin":
@@ -174,11 +176,12 @@ def save_medicine(medicine_id=None):
             abort(400, "Prescription register must be true or false.")
         med.prescription_register = data["prescription_register"]
 
-    if "brand" in data:
-        brand = data["brand"]
-        if not isinstance(brand, str) or len(" ".join(brand.split())) > 120:
-            abort(400, "Brand or product family must be at most 120 characters.")
-        med.brand = " ".join(brand.split()) or None
+    for field in ("brand", "family"):
+        if field in data:
+            value = data[field]
+            if not isinstance(value, str) or len(" ".join(value.split())) > 120:
+                abort(400, "Brand and product family names must be at most 120 characters.")
+            setattr(med, field, " ".join(value.split()) or None)
 
     if "barcode" in data:
         barcode = data["barcode"]
@@ -251,8 +254,11 @@ def fefo(medicine_id):
     )
     return jsonify(
         batch=batch_dict(batch) if batch else None,
-        pricing=pricing_terms(medicine.unit_price_minor, BUYER_DISCOUNTS["customer"]),
-        buyer_discounts=BUYER_DISCOUNTS,
+        pricing=pricing_terms(medicine.unit_price_minor, 0),
+        buyer_pricing={
+            buyer: pricing_terms(buyer_price(medicine, buyer), 0)
+            for buyer in BUYER_PRICE_FIELDS
+        },
     )
 
 

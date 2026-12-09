@@ -3,13 +3,47 @@ import re
 from flask import abort
 
 
-BUYER_DISCOUNTS = {"customer": 0, "shopkeeper": 2000}
+BUYER_PRICE_FIELDS = {"customer": "unit_price_minor", "shopkeeper": "wholesale_price_minor"}
+TAX_FIELDS = {"filer": "filer_tax_bps", "non_filer": "non_filer_tax_bps"}
 
 
-def buyer_discount(buyer_type):
-    if not isinstance(buyer_type, str) or buyer_type not in BUYER_DISCOUNTS:
+def validate_buyer(buyer_type):
+    if not isinstance(buyer_type, str) or buyer_type not in BUYER_PRICE_FIELDS:
         abort(400, "Choose Customer or Shopkeeper.")
-    return BUYER_DISCOUNTS[buyer_type]
+
+
+def buyer_price(medicine, buyer_type):
+    return getattr(medicine, BUYER_PRICE_FIELDS[buyer_type])
+
+
+def tax_rates(settings):
+    return {status: getattr(settings, field) for status, field in TAX_FIELDS.items()}
+
+
+def tax_selection(data):
+    status = data.get("tax_status", "not_checked")
+    if not isinstance(status, str) or status not in (*TAX_FIELDS, "not_checked"):
+        abort(400, "Choose a valid income tax status.")
+    quoted = data.get("expected_tax_bps")
+    if status == "not_checked":
+        if quoted is not None:
+            abort(400, "An unchecked tax status cannot carry a tax rate.")
+    elif type(quoted) is not int or not 0 <= quoted <= 10_000:
+        abort(400, "Reload the applicable tax rate before recording this sale.")
+    return status
+
+
+def tax_rate(data, status, settings):
+    rate = getattr(settings, TAX_FIELDS[status])
+    if rate is None:
+        abort(409, "Ask the administrator to confirm and set the applicable tax rate first.")
+    if data["expected_tax_bps"] != rate:
+        abort(409, "The tax rate changed. Reload pricing before recording the sale.")
+    return rate
+
+
+def tax_amount(net, rate):
+    return None if rate is None else (net * rate + 5_000) // 10_000
 
 
 def hundredths(value, label, maximum):
@@ -38,4 +72,15 @@ def sale_amounts(sale):
         "discount_percent": display_amount(sale.discount_bps),
         "discount_pkr": display_amount(sale.discount_minor),
         "total_pkr": display_amount(sale.total_minor),
+    }
+
+
+def sale_tax_amounts(sale):
+    return {
+        "tax_status": sale.tax_status,
+        "tax_percent": display_amount(sale.tax_bps),
+        "tax_pkr": display_amount(sale.tax_minor),
+        "amount_payable_pkr": display_amount(
+            sale.total_minor + (sale.tax_minor or 0) if sale.total_minor is not None else None
+        ),
     }

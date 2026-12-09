@@ -47,7 +47,14 @@ def medicine_stock():
             .where(Medicine.archived.is_(False)))
 
 
-def medicine_rows(query="", *, include_lookup=False):
+def product_family(medicine):
+    brand = " ".join((medicine.brand or "").casefold().split())
+    family = " ".join((medicine.family or "").casefold().split())
+    # Legacy installations used the brand field as the product family.
+    return (brand, family) if brand or family else ("", medicine.id)
+
+
+def medicine_rows(query="", *, include_lookup=False, include_family=False):
     since = datetime.now(timezone.utc) - timedelta(days=30)
     sold = (
         db.select(Batch.medicine_id, func.sum(Sale.quantity).label("sold"))
@@ -81,9 +88,13 @@ def medicine_rows(query="", *, include_lookup=False):
                 reorder_quantity=max(0, target - int(quantity)),
             )
         )
+        if include_family or include_lookup:
+            rows[-1]["family_key"] = product_family(med)
         if include_lookup:
             rows[-1].update(
                 brand=med.brand,
+                family=med.family,
+                wholesale_price=display_amount(med.wholesale_price_minor),
                 unit_price=display_amount(med.unit_price_minor),
                 barcode=med.barcode,
                 prescription_register=med.prescription_register,

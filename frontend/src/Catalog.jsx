@@ -5,17 +5,17 @@ export function catalogGroups(medicines, query) {
   const groups = new Map();
   const search = query.trim().toLowerCase();
   for (const item of medicines) {
-    const name = item.brand || item.name;
-    const key = item.brand
-      ? `brand:${item.brand.toLowerCase()}`
-      : String(item.id);
+    const { brand, family, category } = item;
+    const name = family && brand && !family.toLowerCase().startsWith(brand.toLowerCase() + " ")
+      && family.toLowerCase() !== brand.toLowerCase() ? `${brand} ${family}` : family || brand || item.name;
+    const key = JSON.stringify(item.family_key);
     if (!groups.has(key))
-      groups.set(key, { key, name, brand: item.brand, category: item.category, variants: [] });
+      groups.set(key, { key, name, brand, family, category, variants: [] });
     groups.get(key).variants.push(item);
   }
-  return [...groups.values()].filter(({ variants }) =>
-    variants.some((item) =>
-      [item.brand, item.name, item.generic_name, item.category, item.strength, item.barcode]
+  return [...groups.values()].filter(({ name, variants }) =>
+    name.toLowerCase().includes(search) || variants.some((item) =>
+      [item.brand, item.family, item.name, item.generic_name, item.category, item.strength, item.barcode]
         .some((value) => value?.toLowerCase().includes(search)),
     ),
   ).sort((a, b) => a.name.localeCompare(b.name));
@@ -25,25 +25,29 @@ export default function Catalog({ groups, query, emptyMessage, onEdit, onAdd }) 
   if (!groups.length)
     return <Empty text={emptyMessage || (query.trim() ? "No catalog entries match this search." : "Add a medicine or product to begin tracking stock.")} />;
 
-  return groups.map(({ key, name, brand, category, variants }) => (
-    <details className="catalog-family" key={key} open={Boolean(query.trim()) || !brand}>
+  return groups.map(({ key, name, brand, family, category, variants }) => (
+    <details className="catalog-family" key={key} open={Boolean(query.trim()) || variants.length === 1}>
       <summary>
         <strong>{name}</strong>
-        <span>{variants.length} {variants.length === 1 ? "item" : "variants"}</span>
+        <span>{variants.length} {variants.length === 1 ? "variant" : "variants"} · {variants.reduce((total, product) => total + product.usable_stock, 0).toLocaleString()} units</span>
       </summary>
       <Table
-        columns={["Product / variant", "Barcode", "Usable stock", "Minimum", "Reorder suggestion", ...(onEdit ? ["Action"] : [])]}
+        columns={["Variant", "Pack / strength", "Barcode", "Usable stock", "Sale Price 1 · PKR", "Sale Price 2 · PKR", ...(onEdit ? ["Action"] : [])]}
         rows={variants}
         render={(product) => (
           <tr key={product.id}>
             <td>
               <strong>{product.name}</strong>
-              <small>{product.category} · {product.strength}{product.prescription_register ? " · Prescription register" : ""}</small>
+              <small>{product.category}{product.prescription_register ? " · Prescription register" : ""}</small>
             </td>
+            <td>{product.strength}</td>
             <td>{product.barcode || "—"}</td>
-            <td><span className={product.low_stock ? "stock-low" : ""}>{product.usable_stock} units</span></td>
-            <td>{product.minimum_stock}</td>
-            <td>{product.reorder_quantity} units</td>
+            <td>
+              <span className={product.low_stock ? "stock-low" : ""}>{product.usable_stock} units</span>
+              <small>Min. {product.minimum_stock}{product.low_stock ? ` · Order +${product.reorder_quantity}` : ""}</small>
+            </td>
+            <td>{product.unit_price ?? "—"}</td>
+            <td>{product.wholesale_price ?? "—"}</td>
             {onEdit && (
               <td>
                 <button className="icon-button" aria-label={`Edit ${product.name}`} onClick={() => onEdit(product)}>
@@ -54,9 +58,9 @@ export default function Catalog({ groups, query, emptyMessage, onEdit, onAdd }) 
           </tr>
         )}
       />
-      {brand && onAdd && (
-        <button className="text-button catalog-add" onClick={() => onAdd(brand, category)}>
-          Add variant to {brand}
+      {(brand || family) && onAdd && (
+        <button className="text-button catalog-add" onClick={() => onAdd(brand, family, category)}>
+          Add variant to {name}
         </button>
       )}
     </details>

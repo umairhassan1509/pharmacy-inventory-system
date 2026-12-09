@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, operationKey } from "./api";
 import { productByBarcode } from "./barcodes";
 import { ErrorMessage, Field } from "./components/UI";
-import SaleBuyer, { priceForBuyer } from "./SaleBuyer";
+import SaleBuyer, { SaleTax, priceForBuyer, priceTier, taxForAmount, useSaleTax } from "./SaleBuyer";
 import PrescriptionFields, { readPrescription } from "./PrescriptionFields";
 
 function amount(value) {
@@ -13,6 +13,7 @@ export default function RecordForm({
   type,
   record,
   brand,
+  family,
   category,
   medicines,
   batches,
@@ -32,15 +33,19 @@ export default function RecordForm({
   const [quote, setQuote] = useState(null);
   const [buyer, setBuyer] = useState("customer");
   const pricing = quote ? priceForBuyer(quote, buyer) : null;
+  const [taxStatus, setTaxStatus] = useState("not_checked");
+  const saleTax = useSaleTax(type === "sale");
+  const taxRate = saleTax.rates?.[taxStatus] ?? null;
+  const missingTaxRate = taxStatus !== "not_checked" && taxRate == null;
   const [pricingRevision, setPricingRevision] = useState(0);
   const [saleQuantity, setSaleQuantity] = useState("");
   const priced = pricing?.unit_price_minor != null;
   const subtotal = priced && /^[0-9]{1,9}$/.test(saleQuantity)
     ? BigInt(pricing.unit_price_minor) * BigInt(saleQuantity)
     : null;
-  const reduction = subtotal === null
-    ? null
-    : (subtotal * BigInt(pricing.discount_bps) + 5000n) / 10000n;
+  const tax = subtotal === null ? null : taxForAmount(subtotal, taxRate);
+  const cannotSell = !pricing || missingTaxRate ||
+    (!priced && (buyer === "shopkeeper" || taxStatus !== "not_checked"));
   const [barcode, setBarcode] = useState("");
   const registered = type === "sale" && medicines.find(
     (item) => item.id === Number(medicine),
@@ -84,7 +89,7 @@ export default function RecordForm({
   }, [type, medicine, pricingRevision]);
   async function submit(e) {
     e.preventDefault();
-    if (type === "sale" && !pricing) return;
+    if (type === "sale" && cannotSell) return;
     setBusy(true);
     setError("");
     const form = new FormData(e.currentTarget);
@@ -110,6 +115,7 @@ export default function RecordForm({
     if (type === "sale") {
       delete values.medicine_id;
       values.expected_pricing = pricing;
+      values.expected_tax_bps = taxRate;
     }
     if (type === "user") values.active = values.active === "true";
     const paths = {
@@ -188,7 +194,7 @@ export default function RecordForm({
             defaultValue={record?.name ?? referenceProduct?.name}
           />
           <div className="form-grid">
-            <Field label="Brand / product family">
+            <Field label="Brand">
               <input
                 name="brand"
                 list="catalog-brands"
@@ -228,6 +234,15 @@ export default function RecordForm({
               defaultValue={record?.strength}
             />
           </div>
+          <Field label="Product family">
+            <input name="family" list="catalog-families" maxLength={120}
+              placeholder="e.g. Shampoo" defaultValue={record?.family ?? family ?? ""} />
+            <datalist id="catalog-families">
+              {[...new Set(medicines.map((item) => item.family).filter(Boolean))].sort().map(
+                (name) => <option key={name} value={name} />,
+              )}
+            </datalist>
+          </Field>
           <Field
             label="Minimum stock level"
             name="minimum_stock"
@@ -238,15 +253,14 @@ export default function RecordForm({
             defaultValue={record?.minimum_stock ?? 10}
           />
           {canEditLookup && (
-            <Field
-              label="Unit sale price (PKR)"
-              name="unit_price"
-              type="number"
-              min="0"
-              max="9999999.99"
-              step="0.01"
-              defaultValue={record?.unit_price ?? ""}
-            />
+            <div className="form-grid">
+              <Field label="Sale Price 1 · Retail (PKR)" name="unit_price"
+                type="number" min="0" max="9999999.99" step="0.01"
+                defaultValue={record?.unit_price ?? ""} />
+              <Field label="Sale Price 2 · Wholesale (PKR)" name="wholesale_price"
+                type="number" min="0" max="9999999.99" step="0.01"
+                defaultValue={record?.wholesale_price ?? ""} />
+            </div>
           )}
           {canEditLookup && (
             <fieldset className="lookup-fields">
@@ -336,7 +350,10 @@ export default function RecordForm({
                 : "An administrator must mark a product for the prescription register in Medicines before you can record it here."}
             </p>
           )}
-          <SaleBuyer buyer={buyer} onChange={setBuyer} disabled={busy} />
+          <div className="form-grid">
+            <SaleBuyer buyer={buyer} onChange={setBuyer} />
+            <SaleTax status={taxStatus} onChange={setTaxStatus} rates={saleTax.rates} error={saleTax.error} />
+          </div>
           {selectMedicine}
           <div className="fefo-hint">
             {suggestion
@@ -380,16 +397,16 @@ export default function RecordForm({
           <section className="lookup-fields" aria-label="Configured sale pricing">
             {pricing && (
               <>
-                <p>Buyer discount: <strong>{amount(BigInt(pricing.discount_bps))}%</strong></p>
+                <p><strong>Sale Price {priceTier(buyer)}</strong></p>
                 {priced ? (
                   <>
                     <p>Unit price: PKR {amount(BigInt(pricing.unit_price_minor))}</p>
                     {subtotal !== null && (
-                      <p>Discount: PKR {amount(reduction)} · <strong>Total: PKR {amount(subtotal - reduction)}</strong></p>
+                      <p>Tax: {tax === null ? "—" : "PKR " + amount(tax)} · <strong>Total: PKR {amount(subtotal + (tax ?? 0n))}</strong></p>
                     )}
                   </>
                 ) : (
-                  <p>{pricing.discount_bps > 0 ? "An administrator must set a unit price before this sale." : "No unit price is configured for this product."}</p>
+                  <p>Sale Price {priceTier(buyer)} is missing. An administrator can set it in Medicines.</p>
                 )}
               </>
             )}
@@ -401,6 +418,7 @@ export default function RecordForm({
                 setQuote(null);
                 setError("");
                 setPricingRevision((revision) => revision + 1);
+                saleTax.reload();
               }}
             >
               Reload pricing
@@ -509,6 +527,16 @@ export default function RecordForm({
             required
             defaultValue={record.reorder_days}
           />
+          <fieldset className="lookup-fields">
+            <legend>Receipt income tax rates</legend>
+            <div className="form-grid">
+              <Field label="Filer tax rate (%)" name="filer_tax_percent" type="number"
+                min="0" max="100" step="0.01" defaultValue={record.filer_tax_percent ?? ""} />
+              <Field label="Non-filer tax rate (%)" name="non_filer_tax_percent" type="number"
+                min="0" max="100" step="0.01" defaultValue={record.non_filer_tax_percent ?? ""} />
+            </div>
+            <p className="form-help">Enter the applicable rates for your pharmacy. Leave blank until confirmed.</p>
+          </fieldset>
           <p className="form-help">
             Reorder target is the greater of twice the minimum stock and
             projected demand, using the last 30 days of sales. Usable stock is
@@ -529,7 +557,7 @@ export default function RecordForm({
         >
           Cancel
         </button>
-        <button className="button" disabled={busy || (type === "sale" && (!pricing || (!priced && pricing.discount_bps > 0)))}>
+        <button className="button" disabled={busy || (type === "sale" && cannotSell)}>
           {busy ? "Saving…" : "Save record"}
         </button>
       </div>

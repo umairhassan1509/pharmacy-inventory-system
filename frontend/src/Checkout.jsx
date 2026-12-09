@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { api, operationKey } from "./api";
 import { productByBarcode } from "./barcodes";
-import { ErrorMessage, Field } from "./components/UI";
+import { ErrorMessage, Field, Table } from "./components/UI";
 import PrescriptionFields, { readPrescription } from "./PrescriptionFields";
 import SalesReceipt from "./SalesReceipt";
-import SaleBuyer, { priceForBuyer } from "./SaleBuyer";
+import SaleBuyer, { buyerLabels, priceForBuyer, priceTier, SaleTax, taxForAmount, taxLabels, useSaleTax } from "./SaleBuyer";
+import { Printer } from "lucide-react";
 
 function label(product) {
   return [product.brand, product.name, product.strength].filter(Boolean).join(" · ");
@@ -20,13 +21,12 @@ function eligibleBatches(batches, productId) {
   );
 }
 
-function recentLabel(row) {
-  return `#${row.number} · ${new Date(row.sold_at).toLocaleString()} · PKR ${row.total_pkr}`;
-}
-
 export default function Checkout({ medicines, batches, onSaved, onSingleSale }) {
   const [cart, setCart] = useState([]);
   const [buyer, setBuyer] = useState("customer");
+  const [taxStatus, setTaxStatus] = useState("not_checked");
+  const saleTax = useSaleTax();
+  const taxRate = saleTax.rates?.[taxStatus] ?? null;
   const [barcode, setBarcode] = useState("");
   const [productId, setProductId] = useState("");
   const [error, setError] = useState("");
@@ -34,9 +34,11 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(null);
   const [invoice, setInvoice] = useState(null);
+  const [printAfterSave, setPrintAfterSave] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyPage, setHistoryPage] = useState(1);
   const [historyQuery, setHistoryQuery] = useState("");
+  const [historyBuyer, setHistoryBuyer] = useState("");
   const [historyVersion, setHistoryVersion] = useState(0);
   const [history, setHistory] = useState(null);
   const [historyError, setHistoryError] = useState("");
@@ -44,8 +46,8 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
   const scanner = useRef(null);
 
   useEffect(() => {
-    scanner.current?.focus();
-  }, []);
+    if (!historyOpen && !invoice) scanner.current?.focus();
+  }, [historyOpen, invoice]);
 
   useEffect(() => {
     if (!historyOpen) return;
@@ -53,7 +55,7 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
     setHistory(null);
     setHistoryError("");
     const timeout = window.setTimeout(() => {
-      const params = new URLSearchParams({ page: historyPage, q: historyQuery });
+      const params = new URLSearchParams({ page: historyPage, q: historyQuery, buyer_type: historyBuyer });
       api(`/invoices?${params}`)
         .then((result) => { if (active) setHistory(result); })
         .catch((error) => { if (active) setHistoryError(error.message); });
@@ -62,23 +64,21 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
       active = false;
       window.clearTimeout(timeout);
     };
-  }, [historyOpen, historyPage, historyVersion, historyQuery]);
+  }, [historyOpen, historyPage, historyVersion, historyQuery, historyBuyer]);
 
   async function addProduct(product) {
     if (!product || busy || pending) return;
     setError("");
     setAdds((count) => count + 1);
     try {
-      const { batch, pricing, buyer_discounts } = await api(`/fefo/${product.id}`);
+      const { batch, buyer_pricing } = await api(`/fefo/${product.id}`);
       if (!batch) throw new Error(`${product.name} has no eligible stock.`);
-      if (pricing.unit_price_minor == null)
-        throw new Error(`Ask the administrator to set a unit price for ${product.name} before billing.`);
       const id = operationKey();
       setCart((current) => {
         const existing = current.find((row) => row.batchId === batch.id);
         return existing
-          ? current.map((row) => row === existing ? { ...row, quantity: String(Number(row.quantity) + 1), pricing, buyer_discounts } : row)
-          : [...current, { id, product, batch, batchId: batch.id, quantity: "1", pricing, buyer_discounts }];
+          ? current.map((row) => row === existing ? { ...row, quantity: String(Number(row.quantity) + 1), buyer_pricing } : row)
+          : [...current, { id, product, batch, batchId: batch.id, quantity: "1", buyer_pricing }];
       });
     } catch (error) {
       setError(error.message);
@@ -87,12 +87,24 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
     }
   }
 
+  const searchTerm = barcode.trim().toLowerCase();
+  const matchingProducts = searchTerm ? medicines.filter((product) =>
+    label(product).toLowerCase().includes(searchTerm),
+  ) : medicines;
+
   function scan() {
-    if (!barcode.trim() || busy || pending) return;
-    const product = productByBarcode(medicines, barcode);
-    setBarcode("");
-    if (product) addProduct(product);
-    else setError("Barcode is not registered. Add it to the product in Medicines first.");
+    if (!searchTerm || busy || pending) return;
+    const product = productByBarcode(medicines, barcode) ||
+      (matchingProducts.length === 1 && !/^\d+$/.test(searchTerm) ? matchingProducts[0] : null);
+    if (product) {
+      setBarcode("");
+      addProduct(product);
+    } else if (matchingProducts.length) {
+      setError("Choose the exact variant in the Product list.");
+    } else {
+      setBarcode("");
+      setError("No matching product or barcode. Check the label or search in Medicines.");
+    }
     scanner.current?.focus();
   }
 
@@ -103,10 +115,11 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
   async function reloadPricing() {
     setError("");
     setBusy(true);
+    saleTax.reload();
     try {
       const records = await Promise.all([...new Set(cart.map((row) => row.product.id))].map(async (id) => {
-        const { pricing, buyer_discounts } = await api(`/fefo/${id}`);
-        return [id, { pricing, buyer_discounts }];
+        const { buyer_pricing } = await api(`/fefo/${id}`);
+        return [id, { buyer_pricing }];
       }));
       const quotes = new Map(records);
       setCart((current) => current.map((row) => ({ ...row, ...quotes.get(row.product.id) })));
@@ -119,12 +132,14 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
 
   async function submit(event) {
     event.preventDefault();
-    if (busy || adds || !cart.length || hasMissingPrice) return;
+    if (busy || adds || !cart.length || (!pending && (hasMissingPrice || missingTaxRate))) return;
     setError("");
     const values = new FormData(event.currentTarget);
     const payload = pending || {
       request_key: operationKey(),
       buyer_type: buyer,
+      tax_status: taxStatus,
+      expected_tax_bps: taxRate,
       items: cart.map((row) => ({
         batch_id: row.batchId,
         quantity: Number(row.quantity),
@@ -138,6 +153,8 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
       setPending(null);
       setCart([]);
       setBuyer("customer");
+      setTaxStatus("not_checked");
+      setPrintAfterSave(true);
       setInvoice(result.invoice);
       setHistoryPage(1);
       setHistoryVersion((version) => version + 1);
@@ -160,6 +177,7 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
     setReceiptLoading(true);
     try {
       const result = await api(`/invoices/${number}`);
+      setPrintAfterSave(false);
       setInvoice(result.invoice);
     } catch (error) {
       setHistoryError(error.message);
@@ -168,130 +186,186 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
     }
   }
 
-  const totals = cart.reduce((sum, row) => {
-    if (!/^[0-9]{1,9}$/.test(row.quantity) || row.pricing.unit_price_minor == null) return sum;
-    const gross = BigInt(row.pricing.unit_price_minor) * BigInt(row.quantity);
-    const discount = (gross * BigInt(row.buyer_discounts[buyer]) + 5000n) / 10000n;
-    return { gross: sum.gross + gross, discount: sum.discount + discount };
-  }, { gross: 0n, discount: 0n });
-  const hasMissingPrice = cart.some((row) => row.pricing.unit_price_minor == null);
+  const subtotal = cart.reduce((sum, row) => {
+    const price = priceForBuyer(row, buyer).unit_price_minor;
+    return !/^[0-9]{1,9}$/.test(row.quantity) || price == null
+      ? sum : sum + BigInt(price) * BigInt(row.quantity);
+  }, 0n);
+  const tax = taxForAmount(subtotal, taxRate);
+  const hasMissingPrice = cart.some((row) => priceForBuyer(row, buyer).unit_price_minor == null);
+  const missingTaxRate = taxStatus !== "not_checked" && taxRate == null;
   const locked = busy || !!pending;
 
   return (
     <>
-      <section className="panel checkout-panel">
-        <h2>Checkout</h2>
-        <form onSubmit={submit}>
+      <div className="checkout-toolbar" hidden={!!invoice}>
+        <h2>{historyOpen ? "Saved receipts" : "Checkout"}</h2>
+        <button className="button outline" type="button" disabled={locked || !!adds}
+          onClick={() => setHistoryOpen((open) => !open)}>
+          {historyOpen ? "Back to checkout" : "Saved receipts"}
+        </button>
+      </div>
+      <form className="checkout-layout" onSubmit={submit} hidden={historyOpen || !!invoice}>
+        <div>
           <fieldset className="checkout-fields" disabled={locked}>
-            <SaleBuyer buyer={buyer} onChange={setBuyer} />
-            <div className="checkout-picker">
-              <label className="field">
-                <span>Scan or enter product barcode</span>
-                <input
-                  ref={scanner}
-                  value={barcode}
-                  maxLength={64}
-                  autoComplete="off"
-                  onChange={(event) => setBarcode(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      scan();
-                    }
-                  }}
-                />
-              </label>
-              <button className="button outline" type="button" onClick={scan} disabled={!barcode.trim()}>Add barcode</button>
-            </div>
-            <div className="checkout-picker">
-              <Field label="Product">
-                <select value={productId} onChange={(event) => setProductId(event.target.value)}>
-                  <option value="">Select a product</option>
-                  {medicines.map((product) => <option key={product.id} value={product.id}>{label(product)}</option>)}
-                </select>
-              </Field>
-              <button className="button outline" type="button" disabled={!productId}
-                onClick={() => addProduct(medicines.find((product) => String(product.id) === productId))}>
-                Add product
-              </button>
-            </div>
-            {!cart.length && <p className="muted">The cart is empty.</p>}
-            {cart.map((row) => {
-              const available = eligibleBatches(batches, row.product.id);
-              const selected = available.find((batch) => batch.id === row.batchId) || row.batch;
-              const options = available.some((batch) => batch.id === row.batchId)
-                ? available
-                : [...available, selected];
-              return (
-                <div className="checkout-item" key={row.id}>
-                  <div className="checkout-item-fields">
-                    <div><strong>{label(row.product)}</strong><small>{row.pricing.unit_price_minor == null ? "Unit price missing" : currency(BigInt(row.pricing.unit_price_minor)) + " per unit"}</small></div>
-                    <Field label="Batch">
-                      <select value={row.batchId} onChange={(event) => {
-                        const batch = available.find((batch) => String(batch.id) === event.target.value);
-                        if (batch) changeRow(row.id, { batchId: batch.id, batch });
-                      }}>
-                        {options.map((batch) => (
-                          <option key={batch.id} value={batch.id} disabled={cart.some((line) => line.id !== row.id && line.batchId === batch.id)}>
-                            {batch.number} · {batch.quantity} available · {batch.expiry_date}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Quantity" type="number" min="1" max={selected.quantity} required
-                      value={row.quantity} onChange={(event) => changeRow(row.id, { quantity: event.target.value })} />
-                    <button className="text-button" type="button" aria-label={`Remove ${row.product.name}`}
-                      onClick={() => setCart((current) => current.filter((line) => line.id !== row.id))}>Remove</button>
+            <section className="panel checkout-panel">
+              <div className="form-grid">
+                <SaleBuyer buyer={buyer} onChange={setBuyer} />
+                <SaleTax status={taxStatus} onChange={setTaxStatus} rates={saleTax.rates} error={saleTax.error} />
+              </div>
+              <div className="checkout-picker">
+                <label className="field">
+                  <span>Scan barcode or search product</span>
+                  <input
+                    ref={scanner}
+                    value={barcode}
+                    maxLength={160}
+                    autoComplete="off"
+                    placeholder="Scan or type a product name"
+                    onChange={(event) => {
+                      setBarcode(event.target.value);
+                      setProductId("");
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        scan();
+                      }
+                    }}
+                  />
+                </label>
+                <button className="button outline" type="button" onClick={scan} disabled={!barcode.trim()}>Add scanned item</button>
+              </div>
+              <div className="checkout-picker">
+                <Field label="Product">
+                  <select value={productId} onChange={(event) => setProductId(event.target.value)}>
+                    <option value="">Select a product</option>
+                    {matchingProducts.map((product) => <option key={product.id} value={product.id}>{label(product)}</option>)}
+                  </select>
+                </Field>
+                <button className="button outline" type="button" disabled={!productId}
+                  onClick={() => {
+                    addProduct(matchingProducts.find((product) => String(product.id) === productId));
+                    setProductId("");
+                    setBarcode("");
+                    scanner.current?.focus();
+                  }}>
+                  Add product
+                </button>
+              </div>
+            </section>
+            <section className="panel checkout-panel checkout-cart">
+              <h3>Items in sale</h3>
+              {!cart.length && <p className="muted">The cart is empty.</p>}
+              {cart.map((row) => {
+                const unitPrice = priceForBuyer(row, buyer).unit_price_minor;
+                const lineTotal = unitPrice != null && /^[0-9]{1,9}$/.test(row.quantity)
+                  ? currency(BigInt(unitPrice) * BigInt(row.quantity)) : null;
+                const available = eligibleBatches(batches, row.product.id);
+                const selected = available.find((batch) => batch.id === row.batchId) || row.batch;
+                const options = available.some((batch) => batch.id === row.batchId)
+                  ? available
+                  : [...available, selected];
+                return (
+                  <div className="checkout-item" key={row.id}>
+                    <div className="checkout-item-fields">
+                      <div><strong>{label(row.product)}</strong><small>{unitPrice == null ? `Sale Price ${priceTier(buyer)} missing` : currency(BigInt(unitPrice)) + " per unit"}</small></div>
+                      <Field label="Batch">
+                        <select value={row.batchId} onChange={(event) => {
+                          const batch = available.find((batch) => String(batch.id) === event.target.value);
+                          if (batch) changeRow(row.id, { batchId: batch.id, batch });
+                        }}>
+                          {options.map((batch) => (
+                            <option key={batch.id} value={batch.id} disabled={cart.some((line) => line.id !== row.id && line.batchId === batch.id)}>
+                              {batch.number} · {batch.quantity} available · {batch.expiry_date}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label="Quantity" type="number" min="1" max={selected.quantity} required
+                        value={row.quantity} onChange={(event) => changeRow(row.id, { quantity: event.target.value })} />
+                      <output className="line-total" aria-label={`Total for ${row.product.name}`}>{lineTotal ?? "—"}</output>
+                      <button className="text-button" type="button" aria-label={`Remove ${row.product.name}`}
+                        onClick={() => setCart((current) => current.filter((line) => line.id !== row.id))}>Remove</button>
+                    </div>
+                    {row.product.prescription_register && <PrescriptionFields prefix={row.id} label={`Prescription for ${row.product.name}`} />}
                   </div>
-                  {row.product.prescription_register && <PrescriptionFields prefix={row.id} label={`Prescription for ${row.product.name}`} />}
-                </div>
-              );
-            })}
+                );
+              })}
+            </section>
           </fieldset>
           {adds > 0 && <p role="status">Checking stock…</p>}
-          {cart.length > 0 && !hasMissingPrice && (
-            <dl className="checkout-totals">
-              <div><dt>Subtotal</dt><dd>{currency(totals.gross)}</dd></div>
-              <div><dt>Discount</dt><dd>{currency(totals.discount)}</dd></div>
-              <div><dt><strong>Total</strong></dt><dd><strong>{currency(totals.gross - totals.discount)}</strong></dd></div>
-            </dl>
-          )}
           <ErrorMessage error={error} />
-          <div className="button-row">
-            <button className="button" type="submit" disabled={!cart.length || !!adds || busy || hasMissingPrice}>
-              {busy ? "Working…" : pending ? "Retry checkout" : "Complete sale"}
+          {cart.length === 0 && !adds && <button className="text-button" type="button" onClick={onSingleSale}>Record single-batch sale</button>}
+        </div>
+        <aside className="panel checkout-panel receipt-summary">
+          <h3>Receipt preview</h3>
+          <dl className="checkout-totals" aria-live="polite">
+            <div><dt>Buyer</dt><dd>{buyerLabels[buyer]}</dd></div>
+            <div><dt>Pricing</dt><dd>Sale Price {priceTier(buyer)}</dd></div>
+            <div><dt>Income tax status</dt><dd>{taxLabels[taxStatus]}</dd></div>
+            <div><dt>Subtotal</dt><dd>{hasMissingPrice ? "—" : currency(subtotal)}</dd></div>
+            <div><dt>Tax</dt><dd>{tax == null || hasMissingPrice ? "—" : currency(tax)}</dd></div>
+            <div><dt><strong>Total payable</strong></dt><dd><strong>{hasMissingPrice || missingTaxRate ? "—" : currency(subtotal + (tax ?? 0n))}</strong></dd></div>
+          </dl>
+          {hasMissingPrice && <p className="form-help" role="status">Ask the administrator to set the missing Sale Price {priceTier(buyer)} in Medicines.</p>}
+          <div className="receipt-summary-actions">
+            <button className="button" type="submit"
+              disabled={!cart.length || !!adds || busy || (!pending && (hasMissingPrice || missingTaxRate))}>
+              <Printer size={16} aria-hidden="true" />
+              {busy ? "Saving…" : pending ? "Retry checkout" : "Save & print receipt"}
             </button>
-            <button className="button outline" type="button" disabled={!cart.length || !!adds || locked} onClick={reloadPricing}>Reload pricing</button>
-            {cart.length === 0 && !adds && <button className="text-button" type="button" onClick={onSingleSale}>Record single-batch sale</button>}
+            <button className="button outline" type="button" disabled={locked} onClick={() => scanner.current?.focus()}>Back to items</button>
+            <button className="text-button" type="button" disabled={!!adds || locked} onClick={reloadPricing}>Reload pricing</button>
           </div>
-        </form>
-      </section>
-      <section className="panel checkout-panel">
-        <details onToggle={(event) => setHistoryOpen(event.currentTarget.open)}>
-          <summary>Saved receipts</summary>
-          {historyOpen && (
+        </aside>
+      </form>
+      {historyOpen && !invoice && (
+        <section className="panel">
+          <div className="table-toolbar">
             <Field label="Search saved receipts" placeholder="Receipt number or product name"
               value={historyQuery} maxLength={120} onChange={(event) => {
                 setHistoryQuery(event.target.value);
                 setHistoryPage(1);
               }} />
-          )}
+            <Field label="Buyer type">
+              <select value={historyBuyer} onChange={(event) => {
+                setHistoryBuyer(event.target.value);
+                setHistoryPage(1);
+              }}>
+                <option value="">All buyers</option>
+                {Object.entries(buyerLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </Field>
+          </div>
           <ErrorMessage error={historyError} />
-          {historyOpen && !history && !historyError && <p role="status">Loading receipts…</p>}
-          {history?.invoices.length === 0 && <p className="muted">{historyQuery.trim() ? "No matching receipts." : "No receipts recorded."}</p>}
-          {history?.invoices.map((row) => (
-            <button className="text-button receipt-link" key={row.number} type="button"
-              disabled={receiptLoading} onClick={() => reprint(row.number)}>{recentLabel(row)}</button>
-          ))}
-          {history?.pages > 1 && (
-            <div className="button-row">
-              <button className="button outline" type="button" disabled={historyPage <= 1} onClick={() => setHistoryPage((page) => page - 1)}>Previous</button>
-              <button className="button outline" type="button" disabled={historyPage >= history.pages} onClick={() => setHistoryPage((page) => page + 1)}>Next</button>
-            </div>
-          )}
-        </details>
-      </section>
-      {invoice && <SalesReceipt invoice={invoice} onClose={() => { setInvoice(null); requestAnimationFrame(() => scanner.current?.focus()); }} />}
+          {!history && !historyError && <p className="catalog-add" role="status">Loading receipts…</p>}
+          {history && <Table columns={["Receipt", "Date and time", "Buyer", "Income tax status", "Pricing", "Total · PKR", "Action"]}
+            rows={history.invoices}
+            empty={historyQuery.trim() || historyBuyer ? "No matching receipts." : "No receipts recorded."}
+            render={(row) => (
+              <tr key={row.number}>
+                <td>#{row.number}</td>
+                <td>{new Date(row.sold_at).toLocaleString()}</td>
+                <td>{buyerLabels[row.buyer_type] ?? "—"}</td>
+                <td>{taxLabels[row.tax_status] ?? "—"}</td>
+                <td>{row.sale_price ? `Sale Price ${row.sale_price}` : "—"}</td>
+                <td>{row.total_pkr}</td>
+                <td><button className="text-button" type="button" disabled={receiptLoading}
+                  aria-label={`View receipt #${row.number}`} onClick={() => reprint(row.number)}>View receipt</button></td>
+              </tr>
+            )} />}
+          {history?.pages > 1 && <div className="pagination">
+            <button className="button outline" type="button" disabled={historyPage <= 1} onClick={() => setHistoryPage((page) => page - 1)}>Previous</button>
+            <span>Page {historyPage} of {history.pages}</span>
+            <button className="button outline" type="button" disabled={historyPage >= history.pages} onClick={() => setHistoryPage((page) => page + 1)}>Next</button>
+          </div>}
+        </section>
+      )}
+      {invoice && <SalesReceipt invoice={invoice} printAfterSave={printAfterSave} onClose={() => {
+        setInvoice(null);
+        if (!historyOpen) requestAnimationFrame(() => scanner.current?.focus());
+      }} />}
     </>
   );
 }

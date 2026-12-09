@@ -32,6 +32,8 @@ class Medicine(db.Model):
     strength = db.Column(db.String(80), nullable=False)
     minimum_stock = db.Column(db.Integer, nullable=False, default=10)
     unit_price_minor = db.Column(db.Integer)
+    wholesale_price_minor = db.Column(db.Integer)
+    family = db.Column(db.String(120))
     brand = db.Column(db.String(120))
     barcode = db.Column(db.String(64), index=True, unique=True)
     prescription_register = db.Column(
@@ -87,6 +89,9 @@ class Sale(db.Model):
     unit_price_minor = db.Column(db.Integer)
     discount_bps = db.Column(db.Integer)
     buyer_type = db.Column(db.String(16))
+    tax_status = db.Column(db.String(16))
+    tax_bps = db.Column(db.Integer)
+    tax_minor = db.Column(db.BigInteger)
     discount_minor = db.Column(db.BigInteger)
     total_minor = db.Column(db.BigInteger)
     invoice_id = db.Column(
@@ -123,5 +128,7 @@ class Movement(db.Model):
 class Settings(db.Model):
     id = db.Column(db.Integer, primary_key=True, default=1)
     near_expiry_days = db.Column(db.Integer, nullable=False, default=7)
+    filer_tax_bps = db.Column(db.Integer)
+    non_filer_tax_bps = db.Column(db.Integer)
     reorder_days = db.Column(db.Integer, nullable=False, default=30)
     discount_bps = db.Column(db.Integer, nullable=False, default=0, server_default="0")

@@ -1,6 +1,6 @@
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { buyerLabels } from "./SaleBuyer";
-import { Modal } from "./components/UI";
+import { buyerLabels, taxLabels } from "./SaleBuyer";
 
 function ReceiptContent({ invoice, className }) {
   return (
@@ -11,6 +11,8 @@ function ReceiptContent({ invoice, className }) {
         {new Date(invoice.sold_at).toLocaleString()}<br />
         Served by {invoice.recorded_by}
         {invoice.buyer_type && <><br />Buyer: {buyerLabels[invoice.buyer_type]}</>}
+        {invoice.sale_price && <><br />Pricing: Sale Price {invoice.sale_price}</>}
+        {invoice.tax_status && <><br />Income tax status: {taxLabels[invoice.tax_status]}</>}
       </p>
       <table aria-label="Receipt items">
         <thead><tr><th scope="col">Item / batch</th><th scope="col">Qty</th><th scope="col">Unit PKR</th><th scope="col">Total PKR</th></tr></thead>
@@ -27,17 +29,31 @@ function ReceiptContent({ invoice, className }) {
       </table>
       <dl>
         <div><dt>Subtotal</dt><dd>PKR {invoice.subtotal_pkr}</dd></div>
-        <div><dt>Discount ({invoice.discount_percent}%)</dt><dd>PKR {invoice.discount_pkr}</dd></div>
+        {!invoice.sale_price && invoice.discount_percent != null &&
+          <div><dt>Discount ({invoice.discount_percent}%)</dt><dd>PKR {invoice.discount_pkr}</dd></div>}
+        {invoice.tax_status && (
+          <div><dt>{invoice.tax_percent == null ? "Tax" : `Tax (${invoice.tax_percent}%)`}</dt>
+            <dd>{invoice.tax_pkr == null ? "Not assessed" : `PKR ${invoice.tax_pkr}`}</dd></div>
+        )}
         <div><dt><strong>Total</strong></dt><dd><strong>PKR {invoice.total_pkr}</strong></dd></div>
       </dl>
     </article>
   );
 }
 
-export default function SalesReceipt({ invoice, onClose }) {
+export default function SalesReceipt({ invoice, onClose, printAfterSave }) {
+  const heading = useRef(null);
+  useEffect(() => {
+    heading.current?.focus();
+    if (printAfterSave) {
+      const frame = requestAnimationFrame(() => window.print());
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [invoice.number, printAfterSave]);
   const prescriptionNumbers = invoice.items.map((item) => item.register_number).filter(Boolean);
   return (
-    <Modal title={`Receipt #${invoice.number}`} onClose={onClose}>
+    <section className="panel receipt-page" aria-label={`Receipt #${invoice.number}`}>
+      <header className="panel-header"><h2 ref={heading} tabIndex={-1}>Receipt #{invoice.number}</h2></header>
       <div className="receipt-preview">
         <ReceiptContent invoice={invoice} className="receipt-content" />
         {prescriptionNumbers.length > 0 && (
@@ -49,6 +65,6 @@ export default function SalesReceipt({ invoice, onClose }) {
         </div>
       </div>
       {createPortal(<ReceiptContent invoice={invoice} className="receipt-content printed-receipt" />, document.body)}
-    </Modal>
+    </section>
   );
 }
