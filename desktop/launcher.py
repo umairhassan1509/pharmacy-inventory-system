@@ -116,6 +116,10 @@ def seed_startup_catalog(app, *, demo):
         seed_demo_catalog(admin_id, separate_profile=demo)
 
 
+def hide_title_bar_icon(window):
+    window.native.ShowIcon = False
+
+
 def open_window(app, home, *, demo=False, preload=False):
     if not setup_admin(app, demo=demo):
         return
@@ -134,8 +138,11 @@ def open_window(app, home, *, demo=False, preload=False):
             "Demo": "Demo mode",
             "Recovery": "Recovered backup",
         }.get(home.name, "")
-        webview.create_window(title, f"http://127.0.0.1:{server.effective_port}",
-                              width=1200, height=800, min_size=(550, 480))
+        window = webview.create_window(
+            title, f"http://127.0.0.1:{server.effective_port}",
+            width=1200, height=800, min_size=(550, 480),
+        )
+        window.events.before_show += hide_title_bar_icon
         webview.start(gui="edgechromium", private_mode=False, storage_path=str(home / "webview"))
     finally:
         server.close()
