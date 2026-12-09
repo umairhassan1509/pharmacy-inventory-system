@@ -152,6 +152,8 @@ def save_medicine(medicine_id=None):
         if medicine_id
         else Medicine()
     )
+    if med.archived:
+        abort(404, "Medicine was not found.")
     name, strength = text(data, "name"), text(data, "strength", 80)
     identity_changed = medicine_id is not None and (
         lookup_key(name), lookup_key(strength)
@@ -207,6 +209,8 @@ def save_medicine(medicine_id=None):
 def batches():
     stmt = (
         db.select(Batch)
+        .join(Batch.medicine)
+        .where(Batch.archived.is_(False), Medicine.archived.is_(False))
         .options(joinedload(Batch.medicine))
         .order_by(Batch.expiry_date, Batch.id)
     )
@@ -232,11 +236,14 @@ def batches():
 @roles_required()
 def fefo(medicine_id):
     medicine = db.get_or_404(Medicine, medicine_id)
+    if medicine.archived:
+        abort(404, "Medicine was not found.")
     batch = db.session.scalar(
         db.select(Batch)
         .where(
             Batch.medicine_id == medicine_id,
             Batch.quantity > 0,
+            Batch.archived.is_(False),
             Batch.expiry_date >= date.today(),
         )
         .order_by(Batch.expiry_date, Batch.id)
@@ -272,7 +279,7 @@ def receive():
     med = db.session.scalar(
         db.select(Medicine).where(Medicine.id == medicine_id).with_for_update()
     )
-    if not med:
+    if not med or med.archived:
         abort(404, "Medicine was not found.")
     prior = db.session.scalar(db.select(Movement).where(Movement.request_key == key))
     if prior:
@@ -294,6 +301,8 @@ def receive():
         .where(Batch.medicine_id == medicine_id, Batch.number == number)
         .with_for_update()
     )
+    if batch and batch.archived:
+        abort(409, "This batch belongs to the archived trial stock.")
     if batch:
         if batch.expiry_date != expiry or batch.purchase_date != purchased:
             abort(
@@ -357,6 +366,8 @@ def adjust():
         update(Batch)
         .where(
             Batch.id == batch_id,
+            Batch.archived.is_(False),
+            Batch.medicine.has(Medicine.archived.is_(False)),
             Batch.quantity + quantity >= 0,
             Batch.quantity + quantity <= 100000000,
         )

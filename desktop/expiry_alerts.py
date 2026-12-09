@@ -9,7 +9,7 @@ import sys
 import tkinter as tk
 
 from app.extensions import db
-from app.models import Batch, Settings
+from app.models import Batch, Medicine, Settings
 
 
 def schedule_expiry_check(home):
@@ -42,7 +42,8 @@ def due_batch_count(app, today):
     with app.app_context():
         days = db.session.get(Settings, 1).near_expiry_days
         count = db.session.scalar(db.select(db.func.count(Batch.id)).where(
-            Batch.quantity > 0, Batch.expiry_date >= today,
+            Batch.quantity > 0, Batch.archived.is_(False), Batch.medicine.has(Medicine.archived.is_(False)),
+            Batch.expiry_date >= today,
             Batch.expiry_date <= today + timedelta(days=days)
         ))
     return count, days

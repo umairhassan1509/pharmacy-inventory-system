@@ -25,6 +25,7 @@ import Dashboard from "./Dashboard";
 import Catalog, { catalogGroups } from "./Catalog";
 import PrescriptionRegister from "./PrescriptionRegister";
 import MedicineLookup from "./MedicineLookup";
+import MedicineRegistry from "./MedicineRegistry";
 import RecordForm from "./Forms";
 import Checkout from "./Checkout";
 import { Badge, Empty, ErrorMessage, Modal, Table } from "./components/UI";
@@ -390,7 +391,12 @@ export default function App() {
             <Dashboard data={data} onNavigate={navigate} activePanel={overviewPanel} />
           )}
           {page === "medicines" && (
-            <MedicineLookup key={refresh} canFindAlternatives={user.role === "admin"} />
+            <>
+              <MedicineRegistry onAdd={canReceive ? (product) => setModal({
+                type: "medicine", category: "Medicine", referenceProduct: product,
+              }) : undefined} />
+              <MedicineLookup key={refresh} canFindAlternatives={user.role === "admin"} />
+            </>
           )}
           {page === "batches" && canReceive && receiving && (
             <section className="panel receiving-panel" aria-labelledby="receiving-title">
