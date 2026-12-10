@@ -1152,7 +1152,7 @@ tbody tr:hover {
   .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .stats-grid .usable-total {
+  .stats-grid .medicine-total {
     grid-column: 1 / -1;
   }
   .stat-icon svg {
@@ -1849,11 +1849,11 @@ th {
   z-index: 1;
 }
 
-.stat.usable-total {
+.stat.medicine-total {
   background: #f7fbff;
   border-color: #bfd3ee;
 }
-.stat.usable-total strong {
+.stat.medicine-total strong {
   color: #153f79;
 }
 .usable-stock-panel .table-scroll {

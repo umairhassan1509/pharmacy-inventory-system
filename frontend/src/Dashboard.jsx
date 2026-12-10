@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  Layers,
+  Package,
   Clock3,
   TrendingDown,
   ArrowRight,
@@ -10,7 +10,7 @@ import { Badge, Table } from "./components/UI";
 export default function Dashboard({ data, onNavigate, activePanel }) {
   if (!data) return <p className="loading">Loading your stock overview…</p>;
   const stats = [
-    ["Usable units", data.usable_units, Layers, "green", "Total across all unexpired stock"],
+    ["Total medicines", data.total_medicines, Package, "blue", "Listings in Medicines"],
     ["Near-expiry batches", data.near_expiry_count, Clock3, "orange", "Within the expiry watch period"],
     ["Low-stock medicines", data.low_stock_count, TrendingDown, "purple", "At or below minimum"],
   ];
@@ -18,7 +18,7 @@ export default function Dashboard({ data, onNavigate, activePanel }) {
     <>
       <section className="stats-grid">
         {stats.map(([name, value, Icon, color, description]) => (
-          <article className={Icon === Layers ? "stat usable-total" : "stat"} key={name}>
+          <article className={Icon === Package ? "stat medicine-total" : "stat"} key={name}>
             <span className={`stat-icon ${color}`}>
               <Icon size={20} />
             </span>
