@@ -257,7 +257,8 @@ def receive():
     manufactured = None
     if data.get("manufacturing_date") not in (None, ""):
         manufactured = day(data, "manufacturing_date")
-    if purchased > date.today() or expiry < purchased:
+    today = date.today()
+    if purchased > today or expiry < purchased:
         abort(400, "Check the purchase and expiry dates.")
     if manufactured is not None and manufactured > purchased:
         abort(400, "Manufacturing date must be on or before the purchase date.")
@@ -282,6 +283,8 @@ def receive():
         ):
             abort(409, "Request key has already been used for a different operation.")
         return jsonify(id=prior.batch_id, replayed=True)
+    if expiry < today:
+        abort(400, "This batch has expired. Receive a batch with an expiry date of today or later.")
     batch = db.session.scalar(
         db.select(Batch)
         .where(Batch.medicine_id == medicine_id, Batch.number == number)
