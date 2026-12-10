@@ -11,7 +11,7 @@ from .models import Batch, Medicine, Movement, Settings, User
 from .registry import CONDITIONS_BY_REGISTRATION, indexed_listings, listing_identity_counts
 
 OPENING_PREFIX = "catalog-demo-v1:"
-DEMO_MEDICINE_COUNT = 10_000
+DEMO_MEDICINE_COUNT = 25_000
 
 
 def seed_demo_inventory():
@@ -34,13 +34,14 @@ def seed_demo_inventory():
             raise RuntimeError("Create the demo administrator before loading the inventory.")
 
         counts = listing_identity_counts()
-        eligible = [
-            row for row, _, _, identity in indexed_listings()
-            if identity and counts[identity] == 1
-            and len(row["name"]) <= 120 and len(row["composition"]) <= 160
-        ]
-        featured = [row for row in eligible if row["registration"] in CONDITIONS_BY_REGISTRATION]
-        remaining = [row for row in eligible if row["registration"] not in CONDITIONS_BY_REGISTRATION]
+        eligible = {}
+        for row, name, generic, identity in indexed_listings():
+            registration = row["registration"]
+            if name and registration and len(row["name"]) <= 120 and len(row["composition"]) <= 160:
+                strength = f"DRAP #{registration}" if counts[identity] > 1 else "See pack label"
+                eligible.setdefault((name, generic, registration), (row, strength))
+        featured = [product for product in eligible.values() if product[0]["registration"] in CONDITIONS_BY_REGISTRATION]
+        remaining = [product for product in eligible.values() if product[0]["registration"] not in CONDITIONS_BY_REGISTRATION]
         products = featured + Random(0).sample(remaining, DEMO_MEDICINE_COUNT - len(featured))
         today = date.today()
         for group in batched(enumerate(products, start=1), 500):
@@ -48,7 +49,7 @@ def seed_demo_inventory():
                 Medicine(
                     name=row["name"],
                     generic_name=row["composition"],
-                    strength="See pack label",
+                    strength=strength,
                     category="Medicine",
                     brand="Panadol" if row["registration"] in CONDITIONS_BY_REGISTRATION else None,
                     conditions=CONDITIONS_BY_REGISTRATION.get(row["registration"]),
@@ -56,7 +57,7 @@ def seed_demo_inventory():
                     unit_price_minor=10000 + (index % 300) * 100,
                     wholesale_price_minor=8000 + (index % 300) * 80,
                 )
-                for index, row in group
+                for index, (row, strength) in group
             ]
             db.session.add_all(medicines)
             db.session.flush()
