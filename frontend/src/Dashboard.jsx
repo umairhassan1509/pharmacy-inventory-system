@@ -10,7 +10,7 @@ import { Badge, Table } from "./components/UI";
 export default function Dashboard({ data, onNavigate, activePanel }) {
   if (!data) return <p className="loading">Loading your stock overview…</p>;
   const stats = [
-    ["Total medicines", data.total_medicines, Package, "blue", "Listings in Medicines"],
+    ["Total medicines", data.total_medicines, Package, "blue", "Added to this pharmacy"],
     ["Near-expiry batches", data.near_expiry_count, Clock3, "orange", "Within the expiry watch period"],
     ["Low-stock medicines", data.low_stock_count, TrendingDown, "purple", "At or below minimum"],
   ];
