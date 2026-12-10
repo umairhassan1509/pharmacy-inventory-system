@@ -749,6 +749,7 @@ def test_usable_stock_breakdown_drives_dashboard_total(app, client):
 
     dashboard = client.get("/api/dashboard").json
     assert dashboard["usable_units"] == 17
+    assert dashboard["total_medicines"] == 25191  # Includes the medicine with only expired stock.
     assert [(item["id"], item["units"]) for item in dashboard["usable_stock"]] == [(first, 14), (third, 3)]
     assert [row["id"] for row in dashboard["usable_stock"][0]["batches"]] == [earliest, later]
     assert all(old != row["id"] for item in dashboard["usable_stock"] for row in item["batches"])
