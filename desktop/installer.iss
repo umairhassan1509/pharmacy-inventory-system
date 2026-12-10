@@ -36,12 +36,13 @@ Name: "{group}\Pharmacy Inventory"; Filename: "{app}\PharmacyInventory.exe"
 Name: "{group}\Pharmacy Inventory Demo"; Filename: "{app}\PharmacyInventory.exe"; Parameters: "--demo"
 Name: "{group}\Pharmacy Inventory Recovery"; Filename: "{app}\PharmacyInventory.exe"; Parameters: "--open-recovery"
 Name: "{commondesktop}\Pharmacy Inventory"; Filename: "{app}\PharmacyInventory.exe"
+Name: "{commondesktop}\Pharmacy Inventory Demo"; Filename: "{app}\PharmacyInventory.exe"; Parameters: "--demo"
 
 [InstallDelete]
 Type: files; Name: "{group}\Pharmacy Inventory Practice.lnk"
 
 [Run]
-Filename: "{app}\PharmacyInventory.exe"; Description: "Open Pharmacy Inventory"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\PharmacyInventory.exe"; Parameters: "--demo"; Description: "Open Pharmacy Inventory Demo"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
 const
