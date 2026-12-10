@@ -240,8 +240,9 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
                 <Field label="Product">
                   <select value={productId} onChange={(event) => setProductId(event.target.value)}>
                     <option value="">Select a product</option>
-                    {matchingProducts.map((product) => <option key={product.id} value={product.id}>{label(product)}</option>)}
+                    {matchingProducts.slice(0, 100).map((product) => <option key={product.id} value={product.id}>{label(product)}</option>)}
                   </select>
+                  {matchingProducts.length > 100 && <small className="form-help">Type more of the product name to narrow the list.</small>}
                 </Field>
                 <button className="button outline" type="button" disabled={!productId}
                   onClick={() => {

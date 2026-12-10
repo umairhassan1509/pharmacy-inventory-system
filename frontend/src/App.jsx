@@ -64,6 +64,7 @@ export default function App() {
     [catalogStock, setCatalogStock] = useState(""),
     [kind, setKind] = useState("stock"),
     [historyPage, setHistoryPage] = useState(1),
+    [batchPage, setBatchPage] = useState(1),
     [dates, setDates] = useState({ from: "", to: "" });
   const [refresh, setRefresh] = useState(0),
     [receiptVersion, setReceiptVersion] = useState(0),
@@ -80,6 +81,8 @@ export default function App() {
     setNotice("");
     setError("");
     setData(null);
+    setMedicines([]);
+    setBatches([]);
   }
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -96,27 +99,32 @@ export default function App() {
   }, []);
   useEffect(() => {
     if (!user) return;
-    let cancelled = false;
-    setLoading(true);
-    setError("");
-    Promise.all([api("/dashboard"), api("/medicines"), api("/batches")])
-      .then(([d, m, b]) => {
-        if (!cancelled) {
-          setData(d);
-          setMedicines(m.medicines);
-          setBatches(b.batches);
-        }
-      })
-      .catch((e) => {
-        if (!cancelled) setError(e.message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+    const controller = new AbortController();
+    api("/dashboard?summary=1", { signal: controller.signal })
+      .then(setData)
+      .catch((e) => { if (e.name !== "AbortError") setError(e.message); });
+    return () => controller.abort();
   }, [user, refresh]);
+  const needsBatches = page === "batches" || page === "sales" || modal?.type === "sale";
+  const needsMedicines = needsBatches || Boolean(details?.medicine_id);
+  useEffect(() => {
+    if (!user || !needsMedicines) {
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    setLoading(true);
+    Promise.all([api("/medicines", options), needsBatches ? api("/batches", options) : null])
+      .then(([m, b]) => {
+        if (controller.signal.aborted) return;
+        setMedicines(m.medicines);
+        if (b) setBatches(b.batches);
+      })
+      .catch((e) => { if (e.name !== "AbortError") setError(e.message); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [user, refresh, needsMedicines, needsBatches]);
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
@@ -157,6 +165,7 @@ export default function App() {
     setStock(batchStock);
     setCatalogStock(productStock);
     setHistoryPage(1);
+    setBatchPage(1);
     setReceiving(false);
     setReceivingProduct(null);
     setDetails(null);
@@ -245,6 +254,9 @@ export default function App() {
         (stock === "empty" && b.quantity === 0)) &&
       `${b.medicine} ${b.number}`.toLowerCase().includes(query.toLowerCase()),
   );
+  const batchPages = Math.max(1, Math.ceil(filteredBatches.length / 50));
+  const visibleBatchPage = Math.min(batchPage, batchPages);
+  const firstBatch = (visibleBatchPage - 1) * 50;
   const detailProduct = details && medicines.find((medicine) => medicine.id === details.medicine_id);
   return (
     <div className="app-shell">
@@ -258,7 +270,7 @@ export default function App() {
           }}
         >
           <img className="brand-mark" src="/pharmacy-logo.webp" alt="" />
-          <span>Pharmacy</span>
+          <span>{data?.demo_inventory ? "Pharmacy Demo" : "Pharmacy"}</span>
         </a>
         <button
           className="mobile-close icon-button"
@@ -467,15 +479,15 @@ export default function App() {
                 <label className="search">
                   <Search size={18} />
                   <input aria-label="Search batches" placeholder="Search medicine or batch…"
-                    value={query} onChange={(e) => setQuery(e.target.value)} />
+                    value={query} onChange={(e) => { setQuery(e.target.value); setBatchPage(1); }} />
                 </label>
-                <select aria-label="Expiry status" value={status} onChange={(e) => setStatus(e.target.value)}>
+                <select aria-label="Expiry status" value={status} onChange={(e) => { setStatus(e.target.value); setBatchPage(1); }}>
                   <option value="">All expiry statuses</option>
                   <option value="normal">Normal</option>
                   <option value="near_expiry">Near expiry</option>
                   <option value="expired">Expired</option>
                 </select>
-                <select aria-label="Stock condition" value={stock} onChange={(e) => setStock(e.target.value)}>
+                <select aria-label="Stock condition" value={stock} onChange={(e) => { setStock(e.target.value); setBatchPage(1); }}>
                   <option value="">All stock</option>
                   <option value="available">In stock</option>
                   <option value="usable">Usable stock</option>
@@ -493,7 +505,7 @@ export default function App() {
                   "Status",
                   ...(canReceive ? ["Action"] : []),
                 ]}
-                rows={filteredBatches}
+                rows={filteredBatches.slice(firstBatch, firstBatch + 50)}
                 empty="No batches match these filters."
                 render={(b) => (
                   <tr key={b.id}>
@@ -526,6 +538,16 @@ export default function App() {
                   </tr>
                 )}
               />
+              {batchPages > 1 && <div className="pagination medicine-pager">
+                <span>Showing {firstBatch + 1}–{Math.min(firstBatch + 50, filteredBatches.length)} of {filteredBatches.length.toLocaleString()} batches</span>
+                <div className="button-row">
+                  <button className="button outline" disabled={visibleBatchPage === 1}
+                    onClick={() => setBatchPage(visibleBatchPage - 1)}>Previous</button>
+                  <span>Page {visibleBatchPage} of {batchPages}</span>
+                  <button className="button outline" disabled={visibleBatchPage === batchPages}
+                    onClick={() => setBatchPage(visibleBatchPage + 1)}>Next</button>
+                </div>
+              </div>}
             </section>
           )}
           {page === "sales" && canSell && (

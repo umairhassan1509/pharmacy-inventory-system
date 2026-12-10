@@ -1,52 +1,92 @@
 import csv
 import io
 from datetime import date, datetime, time, timedelta, timezone
-from flask import Blueprint, Response, abort, g, jsonify, request
+from flask import Blueprint, Response, abort, current_app, g, jsonify, request
 from sqlalchemy.orm import joinedload
 from .extensions import db
 from .models import Batch, Invoice, Medicine, Movement, Sale
 from .pricing import display_amount, sale_amounts, sale_tax_amounts
 from .security import roles_required
 from .registry import medicine_listing_count, registration_records
-from .services import batch_dict, medicine_rows
+from .services import batch_dict, medicine_rows, settings
 
 reports = Blueprint("reports", __name__, url_prefix="/api")
+
+
+def stocked_batches():
+    return (
+        db.select(Batch)
+        .options(joinedload(Batch.medicine))
+        .join(Batch.medicine)
+        .where(Batch.quantity > 0, Batch.archived.is_(False), Medicine.archived.is_(False))
+        .order_by(Batch.expiry_date, Batch.id)
+    )
+
+
+def usable_breakdown(batches):
+    products = {}
+    for batch in batches:
+        med = batch.medicine
+        row = products.setdefault(med.id, {
+            "id": med.id, "name": med.name, "brand": med.brand,
+            "strength": med.strength, "units": 0, "batches": [],
+        })
+        row["units"] += batch.quantity
+        row["batches"].append({
+            "id": batch.id, "number": batch.number,
+            "quantity": batch.quantity, "expiry_date": batch.expiry_date.isoformat(),
+        })
+    return products
+
+
+@reports.get("/usable-stock")
+@roles_required()
+def usable_stock_page():
+    try:
+        page = max(1, int(request.args.get("page", "1")))
+    except ValueError:
+        abort(400, "Invalid page.")
+
+    today = date.today()
+    grouped = (
+        stocked_batches().with_only_columns(
+            Batch.medicine_id, db.func.sum(Batch.quantity).label("units"),
+        )
+        .where(Batch.expiry_date >= today)
+        .order_by(None).group_by(Batch.medicine_id).subquery()
+    )
+    total = db.session.scalar(db.select(db.func.count()).select_from(grouped))
+    page_size = 10
+    pages = max(1, (total + page_size - 1) // page_size)
+    page = min(page, pages)
+    ids = list(db.session.scalars(
+        db.select(grouped.c.medicine_id)
+        .join(Medicine, Medicine.id == grouped.c.medicine_id)
+        .order_by(grouped.c.units.desc(), db.func.lower(Medicine.name), Medicine.id)
+        .offset((page - 1) * page_size).limit(page_size)
+    ))
+    products = usable_breakdown(db.session.scalars(
+        stocked_batches().where(Batch.medicine_id.in_(ids), Batch.expiry_date >= today)
+    ))
+    return jsonify(rows=[products[id] for id in ids if id in products], page=page, pages=pages, total=total)
 
 
 @reports.get("/dashboard")
 @roles_required()
 def dashboard():
     medicines = medicine_rows(include_lookup=True)
-    batches = [
-        batch_dict(b)
-        for b in db.session.scalars(
-            db.select(Batch)
-            .options(joinedload(Batch.medicine))
-            .join(Batch.medicine)
-            .where(Batch.quantity > 0, Batch.archived.is_(False), Medicine.archived.is_(False))
-            .order_by(Batch.expiry_date)
+    today = date.today()
+    statement = stocked_batches()
+    alerts = [
+        batch_dict(batch) for batch in db.session.scalars(
+            statement.where(Batch.expiry_date <= today + timedelta(days=settings().near_expiry_days))
         )
     ]
-    alerts = [b for b in batches if b["status"] != "normal"]
-    usable_by_medicine = {}
-    for batch in batches:
-        if batch["status"] == "expired":
-            continue
-        medicine_id = batch["medicine_id"]
-        if medicine_id not in usable_by_medicine:
-            usable_by_medicine[medicine_id] = {
-                "id": medicine_id,
-                "name": batch["medicine"],
-                "brand": batch["brand"],
-                "strength": batch["strength"],
-                "units": 0,
-                "batches": [],
-            }
-        row = usable_by_medicine[medicine_id]
-        row["units"] += batch["quantity"]
-        row["batches"].append({field: batch[field] for field in ("id", "number", "quantity", "expiry_date")})
-    usable_stock = sorted(usable_by_medicine.values(), key=lambda row: (-row["units"], row["name"].casefold()))
-    today = date.today()
+    summary = request.args.get("summary") == "1"
+    breakdown = {}
+    if not summary:
+        products = usable_breakdown(db.session.scalars(statement.where(Batch.expiry_date >= today)))
+        breakdown["usable_stock"] = sorted(products.values(), key=lambda row: (-row["units"], row["name"].casefold()))
     today_start = local_midnight_utc(today)
     tomorrow_start = local_midnight_utc(today + timedelta(days=1))
     sold = db.session.scalar(
@@ -62,14 +102,15 @@ def dashboard():
         .limit(4)
     )
     return jsonify(
+        demo_inventory=current_app.config.get("DEMO_INVENTORY") is True,
         medicine_count=len({m["family_key"] for m in medicines}),
         reference_medicines=len(registration_records()),
         total_medicines=medicine_listing_count(medicines),
-        usable_units=sum(row["units"] for row in usable_stock),
-        usable_stock=usable_stock,
+        usable_units=sum(row["usable_stock"] for row in medicines),
+        **breakdown,
         low_stock_count=sum(m["low_stock"] for m in medicines),
-        near_expiry_count=sum(b["status"] == "near_expiry" for b in batches),
-        expired_count=sum(b["status"] == "expired" for b in batches),
+        near_expiry_count=sum(b["status"] == "near_expiry" for b in alerts),
+        expired_count=sum(b["status"] == "expired" for b in alerts),
         sold_today=int(sold),
         out_of_stock_count=sum(m["usable_stock"] == 0 for m in medicines),
         sales_summary=sales_summary(today) if g.user.role in ("admin", "manager") else None,
@@ -85,7 +126,11 @@ def dashboard():
             for movement in recent_movements
         ],
         alerts=alerts,
-        low_stock=[m for m in medicines if m["low_stock"]],
+        low_stock=[
+            {field: m[field] for field in ("id", "name", "usable_stock", "minimum_stock", "reorder_quantity")}
+            if summary else m
+            for m in medicines if m["low_stock"]
+        ],
     )
 
 

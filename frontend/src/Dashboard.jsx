@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Package,
   Layers,
@@ -6,6 +6,7 @@ import {
   TrendingDown,
   ArrowRight,
 } from "lucide-react";
+import { api } from "./api";
 import { Badge, Table } from "./components/UI";
 export default function Dashboard({ data, onNavigate, activePanel }) {
   if (!data) return <p className="loading">Loading your stock overview…</p>;
@@ -53,11 +54,18 @@ export default function Dashboard({ data, onNavigate, activePanel }) {
 
 function UsableStock({ data, onNavigate }) {
   const [requestedPage, setPage] = useState(1);
-  const rows = data.usable_stock ?? [];
-  const pageSize = 10;
-  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
-  const page = Math.min(requestedPage, pages);
-  const start = (page - 1) * pageSize;
+  const [result, setResult] = useState(null);
+  const [failure, setFailure] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    setFailure("");
+    api(`/usable-stock?page=${requestedPage}`, { signal: controller.signal })
+      .then(setResult)
+      .catch((error) => { if (error.name !== "AbortError") setFailure(error.message); });
+    return () => controller.abort();
+  }, [requestedPage, data]);
+  const { rows, pages, page, total } = result ?? { rows: [], pages: 1, page: 1, total: 0 };
+  const start = (page - 1) * 10;
   const productName = (row) => row.brand && !row.name.toLowerCase().startsWith(row.brand.toLowerCase())
     ? `${row.brand} · ${row.name}` : row.name;
   return (
@@ -66,14 +74,16 @@ function UsableStock({ data, onNavigate }) {
         <header className="panel-header">
           <div>
             <h3 id="usable-stock-title">Usable stock by medicine</h3>
-            <p className="form-help">{data.usable_units.toLocaleString()} live usable units across {rows.length.toLocaleString()} medicines</p>
+            <p className="form-help">{data.usable_units.toLocaleString()} usable units{result && ` across ${total.toLocaleString()} medicines`}</p>
           </div>
           <button className="text-button" type="button" onClick={() => onNavigate("batches", { batchStock: "usable" })}>
             View all usable batches
           </button>
         </header>
-        <Table columns={["Medicine", "Usable units", "Usable batches", "Next expiry"]}
-          rows={rows.slice(start, start + pageSize)} empty="No unexpired stock is available."
+        {failure ? <p className="loading" role="alert">{failure}</p> : !result ? (
+          <p className="loading" role="status">Loading usable stock…</p>
+        ) : <Table columns={["Medicine", "Usable units", "Usable batches", "Next expiry"]}
+          rows={rows} empty="No unexpired stock is available."
           render={(row) => (
             <tr key={row.id}>
               <td><strong>{productName(row)}</strong><small>{row.strength}</small></td>
@@ -88,9 +98,9 @@ function UsableStock({ data, onNavigate }) {
               </details></td>
               <td>{row.batches[0]?.expiry_date ?? "—"}</td>
             </tr>
-          )} />
-        {rows.length > 0 && <div className="pagination medicine-pager">
-          <span>Showing {start + 1}–{Math.min(start + pageSize, rows.length)} of {rows.length.toLocaleString()} medicines</span>
+          )} />}
+        {!failure && rows.length > 0 && <div className="pagination medicine-pager">
+          <span>Showing {start + 1}–{start + rows.length} of {total.toLocaleString()} medicines</span>
           {pages > 1 && <div className="button-row">
             <button className="button outline" type="button" disabled={page <= 1}
               onClick={() => setPage(page - 1)}>Previous</button>

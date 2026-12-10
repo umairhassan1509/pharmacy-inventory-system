@@ -708,6 +708,18 @@ def test_usable_stock_breakdown_drives_dashboard_total(app, client):
     assert [row["id"] for row in dashboard["usable_stock"][0]["batches"]] == [earliest, later]
     assert all(old != row["id"] for item in dashboard["usable_stock"] for row in item["batches"])
 
+    summary = client.get("/api/dashboard?summary=1").json
+    assert summary["usable_units"] == 17 and "usable_stock" not in summary
+    stock = client.get("/api/usable-stock?page=1").json
+    assert stock["total"] == 2 and stock["rows"] == dashboard["usable_stock"]
+
+    sale = client.post("/api/sales", headers=headers, json={
+        "batch_id": earliest, "quantity": 2, "request_key": str(uuid4()),
+    })
+    assert sale.status_code == 201
+    assert client.get("/api/dashboard?summary=1").json["usable_units"] == 15
+
+
 
 def test_medicines_open_as_one_paginated_list(client):
     headers = login(client)

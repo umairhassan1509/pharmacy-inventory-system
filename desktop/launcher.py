@@ -23,6 +23,7 @@ import webview
 
 from app import create_app
 from app.cli import create_administrator
+from app.demo_inventory import seed_demo_inventory
 from app.extensions import db
 from app.models import Batch, Invoice, Medicine, Settings, User
 from database import LocalDatabase
@@ -97,6 +98,7 @@ def make_app(database, bundle, *, migrate_schema=True):
         "RATELIMIT_STORAGE_URI": "memory://",
         "TRUSTED_HOSTS": ["127.0.0.1"],
         "DESKTOP_BACKUP": database.dump,
+        "DEMO_INVENTORY": database.home.name == "Demo",
     })
     app.static_folder = str(bundle / "frontend" / "dist")
     if not (Path(app.static_folder) / "index.html").is_file():
@@ -114,6 +116,9 @@ def hide_title_bar_icon(window):
 def open_window(app, home):
     if not setup_admin(app):
         return
+    if home.name == "Demo":
+        with app.app_context():
+            seed_demo_inventory()
     if home.name == "Data":
         Thread(target=schedule_expiry_check, args=(home,), daemon=True).start()
     server = create_server(app, host="127.0.0.1", port=0, threads=4, asyncore_loop_timeout=1)
@@ -125,6 +130,7 @@ def open_window(app, home):
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
         title = {
             "Recovery": "Recovered backup",
+            "Demo": "Pharmacy Inventory Demo",
         }.get(home.name, "")
         window = webview.create_window(
             title, f"http://127.0.0.1:{server.effective_port}",
@@ -284,12 +290,10 @@ def verify_install(app):
 
 def main():
     verify = sys.argv[1:] == ["--verify-install"]
-    if sys.argv[1:] in (["--practice"], ["--demo"]):
-        messagebox.showinfo("Pharmacy Inventory", "Open Pharmacy Inventory from the Start menu to view your live stock.")
-        return 0
+    demo = sys.argv[1:] in (["--demo"], ["--practice"])
     check_expiry = sys.argv[1:] == ["--check-expiry"]
     recover = sys.argv[1:] == ["--open-recovery"]
-    profile = "Verification" if verify else "Data"
+    profile = "Verification" if verify else "Demo" if demo else "Data"
     home = Path(os.environ["LOCALAPPDATA"]) / "PharmacyInventory" / profile
     if check_expiry and not (home / "mysql-provisioned").exists():
         return 0
