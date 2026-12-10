@@ -2,6 +2,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from uuid import uuid4
 import pytest
 from app import create_app
+from app.demo_inventory import seed_demo_inventory
 from app.extensions import db, password_hasher
 from app.models import Batch, Medicine, Movement, Sale, Settings, User
 
@@ -76,6 +77,16 @@ def receipt(client, headers, med, offset=30, number="A", quantity=20, key=None):
             "request_key": key or str(uuid4()),
         },
     )
+
+
+def expired_batch(app, client, headers, medicine_id, **batch_details):
+    result = receipt(client, headers, medicine_id, **batch_details)
+    assert result.status_code == 201
+    batch_id = result.json["id"]
+    with app.app_context():
+        db.session.get(Batch, batch_id).expiry_date = date.today() - timedelta(days=1)
+        db.session.commit()
+    return batch_id
 
 
 def test_receiving_batch_dates_and_invoice_category(client):
@@ -171,7 +182,7 @@ def test_role_boundaries(client, role, path, method):
 def test_receive_fefo_sale_and_reports(app, client):
     h = login(client)
     med = medicine(client, h)
-    expired = receipt(client, h, med, offset=-1, number="EX").json["id"]
+    expired = expired_batch(app, client, h, med, number="EX")
     early = receipt(client, h, med, offset=0, number="EARLY").json["id"]
     receipt(client, h, med, offset=180, number="LATER")
     assert client.get(f"/api/fefo/{med}").json["batch"]["id"] == early
@@ -209,6 +220,22 @@ def test_receive_fefo_sale_and_reports(app, client):
         assert db.session.get(Batch, early).quantity == 5
     assert client.get("/api/reports?kind=sales").json["rows"][0]["quantity"] == 15
     assert client.get("/api/reports?kind=stock&format=csv").mimetype == "text/csv"
+
+
+def test_receiving_only_adds_usable_stock(client):
+    headers = login(client, "inventory")
+    product = medicine(client, headers)
+    expired = receipt(client, headers, product, offset=-1, quantity=30)
+    assert expired.status_code == 400
+    assert "This batch has expired" in expired.json["error"]
+    assert client.get("/api/dashboard?summary=1").json["usable_units"] == 0
+    assert client.get("/api/batches").json["batches"] == []
+    assert client.get("/api/movements").json["movements"] == []
+
+    key = str(uuid4())
+    assert receipt(client, headers, product, offset=0, quantity=30, key=key).status_code == 201
+    assert receipt(client, headers, product, offset=0, quantity=30, key=key).json["replayed"]
+    assert client.get("/api/dashboard?summary=1").json["usable_units"] == 30
 
 
 def test_receipt_identity_retries_and_adjustment(client):
@@ -269,12 +296,12 @@ def test_account_deactivation_invalidates_existing_session(app, client):
     )
 
 
-def test_validation_and_filters(client):
+def test_validation_and_filters(app, client):
     h = login(client)
     med = medicine(client, h)
     assert receipt(client, h, med, quantity=-5).status_code == 400
     assert receipt(client, h, med, quantity=True).status_code == 400
-    receipt(client, h, med, offset=-1, number="X")
+    expired_batch(app, client, h, med, number="X")
     receipt(client, h, med, offset=30, number="N")
     assert (
         len(client.get("/api/batches?status=expired&stock=available").json["batches"])
@@ -330,12 +357,12 @@ def lookup_product(client, headers, name, **changes):
     return result.json["id"]
 
 
-def test_medicine_lookup_matches_only_recorded_formulation_in_usable_stock(client):
+def test_medicine_lookup_matches_only_recorded_formulation_in_usable_stock(app, client):
     headers = login(client)
     requested = lookup_product(client, headers, "Requested brand")
     available = lookup_product(client, headers, "Available generic", route="oral")
     expired = lookup_product(client, headers, "Expired generic")
-    receipt(client, headers, expired, offset=-1)
+    expired_batch(app, client, headers, expired)
     receipt(client, headers, available)
     for name, fields in (
         ("Other dose", {"strength": "20 mg"}),
@@ -373,7 +400,7 @@ def test_condition_lookup_filters_stock_and_inventory_staff_cannot_override_link
     lookup_product(client, headers, "Out of stock", conditions=["Second condition"])
     receipt(client, headers, linked, quantity=7)
     receipt(client, headers, unrelated)
-    receipt(client, headers, expired, offset=-1)
+    expired_batch(app, client, headers, expired)
     empty = receipt(client, headers, linked, number="Empty after sale", quantity=1).json["id"]
     sale = client.post("/api/sales", headers=headers, json={"batch_id": empty, "quantity": 1, "request_key": str(uuid4())})
     assert sale.status_code == 201
@@ -629,7 +656,7 @@ def test_dashboard_tracks_net_sales_stock_alerts_and_recent_activity(app, client
     product = lookup_product(client, headers, "In stock", unit_price="100.00", wholesale_price="80.00")
     batch = receipt(client, headers, product).json["id"]
     no_usable_stock = lookup_product(client, headers, "Expired stock")
-    receipt(client, headers, no_usable_stock, offset=-1)
+    expired_batch(app, client, headers, no_usable_stock)
     quote = client.get(f"/api/fefo/{product}").json["buyer_pricing"]["shopkeeper"]
     bill = client.post("/api/invoices", headers=headers, json={
         "request_key": str(uuid4()), "buyer_type": "shopkeeper", "items": [{
@@ -670,6 +697,24 @@ def test_dashboard_tracks_net_sales_stock_alerts_and_recent_activity(app, client
 
 
 
+def test_demo_opening_stock_is_usable(app, client):
+    app.config["DEMO_INVENTORY"] = True
+    with app.app_context():
+        seed_demo_inventory()
+        seed_demo_inventory()
+        medicines = db.session.scalar(db.select(db.func.count(Medicine.id)))
+        batches, units = db.session.execute(
+            db.select(db.func.count(Batch.id), db.func.sum(Batch.quantity))
+        ).one()
+        assert batches == medicines > 0
+    login(client)
+    summary = client.get("/api/dashboard?summary=1").json
+    assert summary["usable_units"] == units
+    assert summary["out_of_stock_count"] == summary["expired_count"] == 0
+    assert summary["near_expiry_count"] > 0
+    assert client.get("/api/usable-stock").json["total"] == medicines
+
+
 def test_offline_catalog_search_keeps_live_stock_empty(client):
     login(client)
     overview = client.get("/api/dashboard").json
@@ -689,12 +734,12 @@ def test_offline_catalog_search_keeps_live_stock_empty(client):
 def test_usable_stock_breakdown_drives_dashboard_total(app, client):
     headers = login(client)
     first = lookup_product(client, headers, "Medicine with two usable batches")
-    old = receipt(client, headers, first, number="EXPIRED", offset=-1, quantity=100).json["id"]
+    old = expired_batch(app, client, headers, first, number="EXPIRED", quantity=100)
     earliest = receipt(client, headers, first, number="NEXT", offset=1, quantity=4).json["id"]
     later = receipt(client, headers, first, number="LATER", offset=30, quantity=10).json["id"]
     receipt(client, headers, first, number="ARCHIVED", quantity=70)
     second = lookup_product(client, headers, "Medicine without usable stock")
-    receipt(client, headers, second, number="ONLY-EXPIRED", offset=-1)
+    expired_batch(app, client, headers, second, number="ONLY-EXPIRED")
     third = lookup_product(client, headers, "Medicine with usable stock")
     receipt(client, headers, third, number="GOOD", quantity=3)
     with app.app_context():
