@@ -706,10 +706,10 @@ def test_demo_opening_stock_is_usable(app, client):
         batches, units = db.session.execute(
             db.select(db.func.count(Batch.id), db.func.sum(Batch.quantity))
         ).one()
-        assert batches == medicines == 10_000
+        assert batches == medicines == 25_000
     login(client)
     summary = client.get("/api/dashboard?summary=1").json
-    assert summary["total_medicines"] == 10_000 and summary["usable_units"] == units
+    assert summary["total_medicines"] == 25_000 and summary["usable_units"] == units
     assert summary["out_of_stock_count"] == summary["expired_count"] == 0
     assert summary["near_expiry_count"] > 0
     assert client.get("/api/usable-stock").json["total"] == medicines
