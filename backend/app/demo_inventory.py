@@ -61,7 +61,7 @@ def seed_demo_inventory():
                     medicine_id=medicine.id, number=f"SIM-{index:05d}",
                     quantity=4 + index % 45, purchase_date=today - timedelta(days=14),
                     manufacturing_date=today - timedelta(days=120),
-                    expiry_date=today + timedelta(days=(index % 17) - 3 if index % 97 == 0 else 180 + index % 365),
+                    expiry_date=today + timedelta(days=1 + index % 7 if index % 97 == 0 else 180 + index % 365),
                 )
                 for (index, _), medicine in zip(group, medicines, strict=True)
             ]
