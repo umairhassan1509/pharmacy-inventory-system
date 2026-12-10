@@ -7,7 +7,7 @@ from .extensions import db
 from .models import Batch, Invoice, Medicine, Movement, Sale
 from .pricing import display_amount, sale_amounts, sale_tax_amounts
 from .security import roles_required
-from .registry import medicine_listing_count, registration_records
+from .registry import registration_records
 from .services import batch_dict, medicine_rows, settings
 
 reports = Blueprint("reports", __name__, url_prefix="/api")
@@ -105,7 +105,7 @@ def dashboard():
         demo_inventory=current_app.config.get("DEMO_INVENTORY") is True,
         medicine_count=len({m["family_key"] for m in medicines}),
         reference_medicines=len(registration_records()),
-        total_medicines=medicine_listing_count(medicines),
+        total_medicines=len(medicines),
         usable_units=sum(row["usable_stock"] for row in medicines),
         **breakdown,
         low_stock_count=sum(m["low_stock"] for m in medicines),

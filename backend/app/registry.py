@@ -91,12 +91,6 @@ def listing_identity_counts():
     return Counter(identity for _, _, _, identity in indexed_listings() if identity)
 
 
-def medicine_listing_count(local_products):
-    identities = {listing_identity(product["name"], product["generic_name"]) for product in local_products}
-    hidden = sum(listing_identity_counts().get(identity) == 1 for identity in identities)
-    return len(indexed_listings()) + len(local_products) - hidden
-
-
 def term_match(query, value):
     return all(term in value for term in query.split())
 

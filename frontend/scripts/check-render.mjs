@@ -21,7 +21,7 @@ try {
   assert.match(homepage, /name="email"/);
   assert.match(homepage, /name="password"/);
   const data = {
-    total_medicines: 25188,
+    total_medicines: 10000,
     usable_units: 0,
     near_expiry_count: 0,
     low_stock_count: 0,
@@ -37,7 +37,7 @@ try {
   assert.doesNotMatch(overview(), /Expiry watch|Low stock/);
   assert.match(overview(), /Needs attention/);
   assert.match(overview(), /Recent activity/);
-  assert.match(overview(), /Total medicines<\/p><strong>25,188<\/strong>/);
+  assert.match(overview(), /Total medicines<\/p><strong>10,000<\/strong>/);
   assert.doesNotMatch(overview(), /Usable units|Practice/);
   assert.match(overview("usable"), /Usable stock by medicine/);
   assert.match(overview("expiry"), /No batches need expiry review/);

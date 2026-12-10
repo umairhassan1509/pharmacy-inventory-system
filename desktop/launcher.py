@@ -29,6 +29,9 @@ from app.models import Batch, Invoice, Medicine, Settings, User
 from database import LocalDatabase
 from expiry_alerts import schedule_expiry_check, show_expiry_notice
 
+DEMO_PROFILE = "Demo10000"
+DEMO_PROFILES = {DEMO_PROFILE, "Demo"}
+
 
 class InstanceRunning(RuntimeError):
     pass
@@ -98,7 +101,7 @@ def make_app(database, bundle, *, migrate_schema=True):
         "RATELIMIT_STORAGE_URI": "memory://",
         "TRUSTED_HOSTS": ["127.0.0.1"],
         "DESKTOP_BACKUP": database.dump,
-        "DEMO_INVENTORY": database.home.name == "Demo",
+        "DEMO_INVENTORY": database.home.name in DEMO_PROFILES,
     })
     app.static_folder = str(bundle / "frontend" / "dist")
     if not (Path(app.static_folder) / "index.html").is_file():
@@ -116,7 +119,7 @@ def hide_title_bar_icon(window):
 def open_window(app, home):
     if not setup_admin(app):
         return
-    if home.name == "Demo":
+    if app.config["DEMO_INVENTORY"]:
         with app.app_context():
             seed_demo_inventory()
     if home.name == "Data":
@@ -128,9 +131,8 @@ def open_window(app, home):
         webview.settings["ALLOW_DOWNLOADS"] = True
         webview.settings["ALLOW_FILE_URLS"] = False
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
-        title = {
+        title = "Pharmacy Inventory Demo" if app.config["DEMO_INVENTORY"] else {
             "Recovery": "Recovered backup",
-            "Demo": "Pharmacy Inventory Demo",
         }.get(home.name, "")
         window = webview.create_window(
             title, f"http://127.0.0.1:{server.effective_port}",
@@ -293,7 +295,9 @@ def main():
     demo = sys.argv[1:] in (["--demo"], ["--practice"])
     check_expiry = sys.argv[1:] == ["--check-expiry"]
     recover = sys.argv[1:] == ["--open-recovery"]
-    profile = "Verification" if verify else "Demo" if demo else "Data"
+    profile = "Verification" if verify else DEMO_PROFILE if demo else "Data"
+    if sys.argv[1:] == ["--legacy-demo"]:
+        profile = "Demo"
     home = Path(os.environ["LOCALAPPDATA"]) / "PharmacyInventory" / profile
     if check_expiry and not (home / "mysql-provisioned").exists():
         return 0
