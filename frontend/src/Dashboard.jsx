@@ -9,9 +9,13 @@ import {
 import { Badge, Table } from "./components/UI";
 export default function Dashboard({ data, onNavigate, activePanel }) {
   if (!data) return <p className="loading">Loading your stock overview…</p>;
+  const previewUnits = data.usable_units === 0 ? data.practice_usable_units : null;
+  const usingPreview = previewUnits != null;
   const stats = [
     ["Total medicines", data.total_medicines ?? data.medicine_count, Package, "blue", "Listings in Medicines"],
-    ["Usable units", data.usable_units, Layers, "green", "Total across all unexpired stock"],
+    [usingPreview ? "Practice usable units" : "Usable units",
+      usingPreview ? previewUnits : data.usable_units, Layers, "green",
+      usingPreview ? "Sample stock · Live usable units: 0" : "Total across all unexpired stock"],
     ["Near-expiry batches", data.near_expiry_count, Clock3, "orange", "Within the expiry watch period"],
     ["Low-stock medicines", data.low_stock_count, TrendingDown, "purple", "At or below minimum"],
   ];
@@ -19,7 +23,7 @@ export default function Dashboard({ data, onNavigate, activePanel }) {
     <>
       <section className="stats-grid">
         {stats.map(([name, value, Icon, color, description]) => (
-          <article className={name === "Usable units" ? "stat usable-total" : "stat"} key={name}>
+          <article className={Icon === Layers ? "stat usable-total" : "stat"} key={name}>
             <span className={`stat-icon ${color}`}>
               <Icon size={20} />
             </span>
@@ -66,7 +70,10 @@ function UsableStock({ data, onNavigate }) {
         <header className="panel-header">
           <div>
             <h3 id="usable-stock-title">Usable stock by medicine</h3>
-            <p className="form-help">{data.usable_units.toLocaleString()} usable units across {rows.length.toLocaleString()} medicines</p>
+            <p className="form-help">{data.usable_units.toLocaleString()} live usable units across {rows.length.toLocaleString()} medicines</p>
+            {data.practice_usable_units != null && <p className="form-help">
+              Practice preview: {data.practice_usable_units.toLocaleString()} sample usable units.
+            </p>}
           </div>
           <button className="text-button" type="button" onClick={() => onNavigate("batches", { batchStock: "usable" })}>
             View all usable batches

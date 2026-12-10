@@ -1,6 +1,7 @@
 """Load named sample inventory in the isolated Windows practice database."""
 
 from datetime import date, timedelta
+from functools import lru_cache
 import re
 
 from flask import current_app
@@ -30,6 +31,27 @@ def practice_products():
     )
 
 
+@lru_cache(maxsize=1)
+def practice_opening_stock():
+    stock = []
+    seen = set()
+    for row in practice_products():
+        name = row["name"]
+        key = name.casefold()
+        if key in seen or not name.strip() or len(name) > 120 or not row["composition"]:
+            continue
+        seen.add(key)
+        number = len(stock) + 1
+        stock.append((number, row, 12 + number % 38))
+        if number == PRACTICE_COUNT:
+            break
+    return tuple(stock)
+
+
+def practice_opening_units():
+    return sum(quantity for _, _, quantity in practice_opening_stock())
+
+
 def seed_practice_inventory():
     if current_app.config.get("PRACTICE_INVENTORY") is not True:
         raise RuntimeError("Practice inventory requires a practice database.")
@@ -54,15 +76,9 @@ def seed_practice_inventory():
             by_barcode[med.barcode] = med
 
     today = date.today()
-    seen = set()
-    number = 0
-    for row in practice_products():
+    for number, row, quantity in practice_opening_stock():
         name = row["name"]
         key = name.casefold()
-        if key in seen or not name.strip() or len(name) > 120 or not row["composition"]:
-            continue
-        seen.add(key)
-        number += 1
         brand, strength, barcode = KNOWN_PACKS.get(row["registration"], (None, "See pack label", None))
         med = active_names.get(key)
         if barcode and barcode in by_barcode and not by_barcode[barcode].archived:
@@ -80,7 +96,6 @@ def seed_practice_inventory():
             db.session.add(med)
         elif med.wholesale_price_minor is None:
             med.wholesale_price_minor = 100 * (75 + number % 400)
-        quantity = 12 + number % 38
         batch = Batch(
             medicine=med, number=f"PRACTICE-{number:04d}", quantity=quantity,
             purchase_date=today, expiry_date=today + timedelta(days=180 + number % 90),
@@ -89,6 +104,4 @@ def seed_practice_inventory():
             batch=batch, user_id=administrator, kind="received", quantity=quantity,
             reason="Practice opening stock", request_key=f"practice-opening-v1:{number}",
         ))
-        if number == PRACTICE_COUNT:
-            break
     db.session.commit()

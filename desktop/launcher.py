@@ -99,6 +99,7 @@ def make_app(database, bundle, *, migrate_schema=True, practice=False):
         "TRUSTED_HOSTS": ["127.0.0.1"],
         "DESKTOP_BACKUP": database.dump,
         "PRACTICE_INVENTORY": practice and database.home.name == "Demo",
+        "SHOW_EMPTY_STOCK_PREVIEW": database.home.name in ("Data", "Verification"),
     })
     app.static_folder = str(bundle / "frontend" / "dist")
     if not (Path(app.static_folder) / "index.html").is_file():
@@ -245,9 +246,12 @@ def verify_install(app):
     assert len(catalog.json["products"]) == 25
     medicine_name = "Desktop verification medicine"
     previous = next((item for item in medicines if item["name"] == medicine_name), None)
+    overview = client.get("/api/dashboard", base_url=base_url).json
     if previous:
         assert previous["usable_stock"] == 5
+        assert overview["usable_units"] == 5 and overview["practice_usable_units"] is None
         return
+    assert overview["usable_units"] == 0 and overview["practice_usable_units"] == 30356
     medicine = client.post("/api/medicines", base_url=base_url, headers=headers,
                            json={"name": medicine_name, "strength": "500 mg",
                                  "category": "Test", "minimum_stock": 10, "unit_price": "100"})

@@ -746,3 +746,25 @@ def test_medicines_open_as_one_paginated_list(client):
     assert client.get("/api/medicine-list?stock=in&mode=generic&q=PARACETAMOL").json["medicines"][0]["medicine_id"] == product_id
     assert client.get("/api/medicine-list?stock=in&mode=condition&q=fever").json["medicines"][0]["medicine_id"] == product_id
     assert client.get("/api/medicine-list?stock=out").json["total"] == 0
+
+
+
+def test_empty_desktop_dashboard_displays_read_only_practice_count(app, client):
+    headers = login(client)
+    assert client.get("/api/dashboard").json["practice_usable_units"] is None
+
+    app.config["SHOW_EMPTY_STOCK_PREVIEW"] = True
+    opening = client.get("/api/dashboard").json
+    assert opening["practice_usable_units"] == 30356
+    assert opening["usable_units"] == 0 and opening["usable_stock"] == []
+    assert client.get("/api/batches").json["batches"] == []
+    assert client.get("/api/medicines").json["medicines"] == []
+
+    product = lookup_product(client, headers, "Actual pharmacy stock")
+    receipt(client, headers, product, number="Old", offset=-1, quantity=30)
+    expired = client.get("/api/dashboard").json
+    assert expired["usable_units"] == 0 and expired["practice_usable_units"] == 30356
+    receipt(client, headers, product, number="Usable", quantity=15)
+    saved = client.get("/api/dashboard").json
+    assert saved["practice_usable_units"] is None
+    assert saved["usable_units"] == 15
