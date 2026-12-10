@@ -29,8 +29,8 @@ from app.models import Batch, Invoice, Medicine, Settings, User
 from database import LocalDatabase
 from expiry_alerts import schedule_expiry_check, show_expiry_notice
 
-DEMO_PROFILE = "Demo10000"
-DEMO_PROFILES = {DEMO_PROFILE, "Demo"}
+DEMO_PROFILE = "Demo25000"
+DEMO_PROFILES = {DEMO_PROFILE, "Demo10000", "Demo"}
 
 
 class InstanceRunning(RuntimeError):
@@ -298,6 +298,8 @@ def main():
     profile = "Verification" if verify else DEMO_PROFILE if demo else "Data"
     if sys.argv[1:] == ["--legacy-demo"]:
         profile = "Demo"
+    elif sys.argv[1:] == ["--demo-10000"]:
+        profile = "Demo10000"
     home = Path(os.environ["LOCALAPPDATA"]) / "PharmacyInventory" / profile
     if check_expiry and not (home / "mysql-provisioned").exists():
         return 0
