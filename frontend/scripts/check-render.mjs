@@ -37,12 +37,8 @@ try {
   assert.doesNotMatch(overview(), /Expiry watch|Low stock/);
   assert.match(overview(), /Needs attention/);
   assert.match(overview(), /Recent activity/);
-  const practicePreview = renderToString(
-    React.createElement(Dashboard, { data: { ...data, practice_usable_units: 30356 } }),
-  );
-  assert.match(practicePreview, /Practice usable units/);
-  assert.match(practicePreview, /30,356/);
-  assert.match(practicePreview, /Live usable units: 0/);
+  assert.match(overview(), /Usable units/);
+  assert.doesNotMatch(overview(), /Practice|30,356/);
   assert.match(overview("expiry"), /No batches need expiry review/);
   assert.match(overview("stock"), /No products are below their stock minimum/);
   assert.match(

@@ -219,11 +219,19 @@ svg {
 .overview-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: .4rem;
-  margin-inline-end: auto;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem;
+  border: 1px solid var(--line);
+  background: #f8fafc;
+  border-radius: 10px;
 }
 .overview-actions .button {
-  padding: .45rem .72rem;
+  min-height: 2.25rem;
+  white-space: nowrap;
+}
+.overview-actions .button svg {
+  flex-shrink: 0;
 }
 .overview-actions .button[aria-expanded="true"] {
   background: #eaf2ff;
@@ -1131,9 +1139,12 @@ tbody tr:hover {
   .overview-workspace .topbar {
     flex-wrap: wrap;
   }
-  .overview-actions {
-    order: 1;
+  .overview-workspace .topbar-tools {
     flex-basis: 100%;
+    justify-content: space-between;
+  }
+  .overview-actions {
+    flex: 1;
   }
   .main-content {
     padding-inline: 0.85rem;
@@ -1825,14 +1836,6 @@ th {
   display: block;
   color: var(--muted);
   margin-top: 0.2rem;
-}
-.practice-notice {
-  margin: 0 0 0.75rem;
-  padding: 0.5rem 0.8rem;
-  color: #664115;
-  background: #fff3da;
-  border: 1px solid #ecd9ad;
-  border-radius: 8px;
 }
 .lookup-results .table-scroll {
   max-height: min(45vh, 28rem);

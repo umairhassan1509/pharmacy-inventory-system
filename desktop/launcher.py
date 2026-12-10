@@ -25,7 +25,6 @@ from app import create_app
 from app.cli import create_administrator
 from app.extensions import db
 from app.models import Batch, Invoice, Medicine, Settings, User
-from app.practice import seed_practice_inventory
 from database import LocalDatabase
 from expiry_alerts import schedule_expiry_check, show_expiry_notice
 
@@ -89,7 +88,7 @@ def setup_admin(app):
         root.destroy()
 
 
-def make_app(database, bundle, *, migrate_schema=True, practice=False):
+def make_app(database, bundle, *, migrate_schema=True):
     app = create_app({
         "SECRET_KEY": database.credentials["session"],
         "SQLALCHEMY_DATABASE_URI": database.url,
@@ -98,8 +97,6 @@ def make_app(database, bundle, *, migrate_schema=True, practice=False):
         "RATELIMIT_STORAGE_URI": "memory://",
         "TRUSTED_HOSTS": ["127.0.0.1"],
         "DESKTOP_BACKUP": database.dump,
-        "PRACTICE_INVENTORY": practice and database.home.name == "Demo",
-        "SHOW_EMPTY_STOCK_PREVIEW": database.home.name in ("Data", "Verification"),
     })
     app.static_folder = str(bundle / "frontend" / "dist")
     if not (Path(app.static_folder) / "index.html").is_file():
@@ -117,9 +114,6 @@ def hide_title_bar_icon(window):
 def open_window(app, home):
     if not setup_admin(app):
         return
-    if app.config.get("PRACTICE_INVENTORY"):
-        with app.app_context():
-            seed_practice_inventory()
     if home.name == "Data":
         Thread(target=schedule_expiry_check, args=(home,), daemon=True).start()
     server = create_server(app, host="127.0.0.1", port=0, threads=4, asyncore_loop_timeout=1)
@@ -130,7 +124,6 @@ def open_window(app, home):
         webview.settings["ALLOW_FILE_URLS"] = False
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
         title = {
-            "Demo": "Pharmacy Inventory Practice",
             "Recovery": "Recovered backup",
         }.get(home.name, "")
         window = webview.create_window(
@@ -249,9 +242,10 @@ def verify_install(app):
     overview = client.get("/api/dashboard", base_url=base_url).json
     if previous:
         assert previous["usable_stock"] == 5
-        assert overview["usable_units"] == 5 and overview["practice_usable_units"] is None
+        assert overview["usable_units"] == 5
         return
-    assert overview["usable_units"] == 0 and overview["practice_usable_units"] == 30356
+    assert overview["usable_units"] == 0
+    assert overview["usable_stock"] == []
     medicine = client.post("/api/medicines", base_url=base_url, headers=headers,
                            json={"name": medicine_name, "strength": "500 mg",
                                  "category": "Test", "minimum_stock": 10, "unit_price": "100"})
@@ -290,10 +284,12 @@ def verify_install(app):
 
 def main():
     verify = sys.argv[1:] == ["--verify-install"]
-    practice = sys.argv[1:] in (["--practice"], ["--demo"])
+    if sys.argv[1:] in (["--practice"], ["--demo"]):
+        messagebox.showinfo("Pharmacy Inventory", "Open Pharmacy Inventory from the Start menu to view your live stock.")
+        return 0
     check_expiry = sys.argv[1:] == ["--check-expiry"]
     recover = sys.argv[1:] == ["--open-recovery"]
-    profile = "Verification" if verify else "Demo" if practice else "Data"
+    profile = "Verification" if verify else "Data"
     home = Path(os.environ["LOCALAPPDATA"]) / "PharmacyInventory" / profile
     if check_expiry and not (home / "mysql-provisioned").exists():
         return 0
@@ -309,7 +305,7 @@ def main():
             check_desktop_expiry(bundle, distribution, home)
             return 0
         with only_instance(home), LocalDatabase(distribution, home) as database:
-            app = make_app(database, bundle, practice=practice)
+            app = make_app(database, bundle)
             if verify:
                 verify_install(app)
                 marker = home / "backup-verified"

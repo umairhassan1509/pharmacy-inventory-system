@@ -670,13 +670,10 @@ def test_dashboard_tracks_net_sales_stock_alerts_and_recent_activity(app, client
 
 
 
-def test_catalog_and_practice_stock_use_real_names_without_changing_live_stock(app, client):
-    from app.practice import PRACTICE_COUNT, seed_practice_inventory
-
+def test_offline_catalog_search_keeps_live_stock_empty(client):
     login(client)
     overview = client.get("/api/dashboard").json
     assert overview["reference_medicines"] == 25188 and overview["usable_units"] == 0
-    assert not overview["practice_inventory"]
     for mode, query in (("medicine", "Panadol"), ("generic", "Paracetamol"), ("condition", "Fever")):
         result = client.get("/api/medicine-registry", query_string={"mode": mode, "q": query})
         assert result.status_code == 200
@@ -685,22 +682,8 @@ def test_catalog_and_practice_stock_use_real_names_without_changing_live_stock(a
         )
     assert client.get("/api/medicine-registry?mode=condition&q=Invented+indication").json["total"] == 0
 
-    with app.app_context():
-        with pytest.raises(RuntimeError):
-            seed_practice_inventory()
-        assert db.session.scalar(db.select(db.func.count(Medicine.id))) == 0
-        app.config["PRACTICE_INVENTORY"] = True
-        seed_practice_inventory()
-        seed_practice_inventory()
-        assert db.session.scalar(db.select(db.func.count(Medicine.id))) == PRACTICE_COUNT
-        assert db.session.scalar(db.select(db.func.count(Batch.id))) == PRACTICE_COUNT
-        assert db.session.scalar(db.select(Medicine.id).where(Medicine.name.like("Demo Medicine %"))) is None
-
-    overview = client.get("/api/dashboard").json
-    assert overview["practice_inventory"] and overview["usable_units"] > PRACTICE_COUNT
-    result = client.get("/api/medicines/lookup?mode=condition&q=Fever").json["medicines"]
-    assert any(row["name"] == "Panadol Tablet" and row["usable_stock"] > 0 for row in result)
-
+    assert client.get("/api/batches").json["batches"] == []
+    assert client.get("/api/medicines").json["medicines"] == []
 
 
 def test_usable_stock_breakdown_drives_dashboard_total(app, client):
@@ -746,25 +729,3 @@ def test_medicines_open_as_one_paginated_list(client):
     assert client.get("/api/medicine-list?stock=in&mode=generic&q=PARACETAMOL").json["medicines"][0]["medicine_id"] == product_id
     assert client.get("/api/medicine-list?stock=in&mode=condition&q=fever").json["medicines"][0]["medicine_id"] == product_id
     assert client.get("/api/medicine-list?stock=out").json["total"] == 0
-
-
-
-def test_empty_desktop_dashboard_displays_read_only_practice_count(app, client):
-    headers = login(client)
-    assert client.get("/api/dashboard").json["practice_usable_units"] is None
-
-    app.config["SHOW_EMPTY_STOCK_PREVIEW"] = True
-    opening = client.get("/api/dashboard").json
-    assert opening["practice_usable_units"] == 30356
-    assert opening["usable_units"] == 0 and opening["usable_stock"] == []
-    assert client.get("/api/batches").json["batches"] == []
-    assert client.get("/api/medicines").json["medicines"] == []
-
-    product = lookup_product(client, headers, "Actual pharmacy stock")
-    receipt(client, headers, product, number="Old", offset=-1, quantity=30)
-    expired = client.get("/api/dashboard").json
-    assert expired["usable_units"] == 0 and expired["practice_usable_units"] == 30356
-    receipt(client, headers, product, number="Usable", quantity=15)
-    saved = client.get("/api/dashboard").json
-    assert saved["practice_usable_units"] is None
-    assert saved["usable_units"] == 15

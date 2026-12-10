@@ -1,12 +1,11 @@
 import csv
 import io
 from datetime import date, datetime, time, timedelta, timezone
-from flask import Blueprint, Response, abort, current_app, g, jsonify, request
+from flask import Blueprint, Response, abort, g, jsonify, request
 from sqlalchemy.orm import joinedload
 from .extensions import db
 from .models import Batch, Invoice, Medicine, Movement, Sale
 from .pricing import display_amount, sale_amounts, sale_tax_amounts
-from .practice import practice_opening_units
 from .security import roles_required
 from .registry import medicine_listing_count, registration_records
 from .services import batch_dict, medicine_rows
@@ -62,18 +61,10 @@ def dashboard():
         .order_by(Movement.id.desc())
         .limit(4)
     )
-    preview_units = (
-        practice_opening_units()
-        if not usable_stock and current_app.config.get("SHOW_EMPTY_STOCK_PREVIEW")
-        else None
-    )
-
     return jsonify(
         medicine_count=len({m["family_key"] for m in medicines}),
         reference_medicines=len(registration_records()),
         total_medicines=medicine_listing_count(medicines),
-        practice_inventory=current_app.config.get("PRACTICE_INVENTORY", False),
-        practice_usable_units=preview_units,
         usable_units=sum(row["units"] for row in usable_stock),
         usable_stock=usable_stock,
         low_stock_count=sum(m["low_stock"] for m in medicines),

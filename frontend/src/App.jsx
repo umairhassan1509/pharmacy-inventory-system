@@ -331,39 +331,33 @@ export default function App() {
           <h1 className="page-title" ref={pageHeading} tabIndex={-1}>
             {formTitle || (receiving ? "Receive stock" : pageTitle)}
           </h1>
-          {page === "dashboard" && !modal && (
-            <div className="overview-actions">
-              {[
-                ["usable", "Usable stock", Layers],
-                ["expiry", "Expiry watch", Clock3],
-                ["stock", "Low stock", TrendingDown],
-              ].map(([id, label, Icon]) => (
-                <button className="button outline" key={id} type="button" disabled={!data}
-                  aria-expanded={overviewPanel === id}
-                  aria-controls={overviewPanel === id ? "overview-details" : undefined}
-                  onClick={() => {
-                    const next = overviewPanel === id ? null : id;
-                    setOverviewPanel(next);
-                    if (next === "usable") setRefresh((revision) => revision + 1);
-                  }}>
-                  <Icon size={16} aria-hidden="true" /> {label}
-                </button>
-              ))}
-            </div>
-          )}
           <div className="topbar-tools">
-            {page === "dashboard" && !modal && (canReceive || canSell) && (
-              <div className="button-row">
+            {page === "dashboard" && !modal && (
+              <div className="overview-actions" role="group" aria-label="Dashboard actions">
+                {[
+                  ["usable", "Usable stock", Layers],
+                  ["expiry", "Expiry watch", Clock3],
+                  ["stock", "Low stock", TrendingDown],
+                ].map(([id, label, Icon]) => (
+                  <button className="button outline" key={id} type="button" disabled={!data}
+                    aria-expanded={overviewPanel === id}
+                    aria-controls={overviewPanel === id ? "overview-details" : undefined}
+                    onClick={() => {
+                      const next = overviewPanel === id ? null : id;
+                      setOverviewPanel(next);
+                      if (next === "usable") setRefresh((revision) => revision + 1);
+                    }}>
+                    <Icon size={16} aria-hidden="true" /> {label}
+                  </button>
+                ))}
                 {canReceive && (
                   <button className="button" onClick={openReceiving} disabled={!data}>
-                    <Plus size={17} />
-                    Receive stock
+                    <Plus size={17} aria-hidden="true" /> Receive stock
                   </button>
                 )}
                 {canSell && (
                   <button className="button outline" onClick={() => navigate("sales")}>
-                    <ShoppingBag size={17} />
-                    Record sale
+                    <ShoppingBag size={17} aria-hidden="true" /> Record sale
                   </button>
                 )}
               </div>
@@ -414,9 +408,6 @@ export default function App() {
           aria-label={formTitle || pageTitle}
         >
           <ErrorMessage error={error} />
-          {data?.practice_inventory && (
-            <p className="practice-notice" role="status">Practice inventory · Sample quantities and prices</p>
-          )}
           {notice && (
             <div className="success" role="status">
               {notice}
