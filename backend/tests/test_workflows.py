@@ -706,10 +706,10 @@ def test_demo_opening_stock_is_usable(app, client):
         batches, units = db.session.execute(
             db.select(db.func.count(Batch.id), db.func.sum(Batch.quantity))
         ).one()
-        assert batches == medicines > 0
+        assert batches == medicines == 10_000
     login(client)
     summary = client.get("/api/dashboard?summary=1").json
-    assert summary["usable_units"] == units
+    assert summary["total_medicines"] == 10_000 and summary["usable_units"] == units
     assert summary["out_of_stock_count"] == summary["expired_count"] == 0
     assert summary["near_expiry_count"] > 0
     assert client.get("/api/usable-stock").json["total"] == medicines
@@ -718,7 +718,8 @@ def test_demo_opening_stock_is_usable(app, client):
 def test_offline_catalog_search_keeps_live_stock_empty(client):
     login(client)
     overview = client.get("/api/dashboard").json
-    assert overview["reference_medicines"] == 25188 and overview["usable_units"] == 0
+    assert overview["reference_medicines"] == 25188
+    assert overview["total_medicines"] == overview["usable_units"] == 0
     for mode, query in (("medicine", "Panadol"), ("generic", "Paracetamol"), ("condition", "Fever")):
         result = client.get("/api/medicine-registry", query_string={"mode": mode, "q": query})
         assert result.status_code == 200
@@ -749,7 +750,7 @@ def test_usable_stock_breakdown_drives_dashboard_total(app, client):
 
     dashboard = client.get("/api/dashboard").json
     assert dashboard["usable_units"] == 17
-    assert dashboard["total_medicines"] == 25191  # Includes the medicine with only expired stock.
+    assert dashboard["total_medicines"] == 3  # Includes the medicine with only expired stock.
     assert [(item["id"], item["units"]) for item in dashboard["usable_stock"]] == [(first, 14), (third, 3)]
     assert [row["id"] for row in dashboard["usable_stock"][0]["batches"]] == [earliest, later]
     assert all(old != row["id"] for item in dashboard["usable_stock"] for row in item["batches"])
@@ -780,7 +781,8 @@ def test_medicines_open_as_one_paginated_list(client):
     receipt(client, headers, product_id, quantity=36)
 
     overview = client.get("/api/dashboard").json
-    assert overview["total_medicines"] == client.get("/api/medicine-list").json["total"] == 25188
+    assert overview["total_medicines"] == 1
+    assert client.get("/api/medicine-list").json["total"] == 25188
     by_name = client.get("/api/medicine-list?mode=medicine&q=Panad").json["medicines"]
     assert len([row for row in by_name if row["name"] == "Panadol Tablet"]) == 1
     assert (by_name[0]["medicine_id"], by_name[0]["usable_units"]) == (product_id, 36)
