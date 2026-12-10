@@ -172,9 +172,9 @@ Use **Settings → Download database backup** as administrator. Keep the SQL bac
 
 ### Pakistan medicine catalog
 
-Open **Medicines** and choose **Medicine name**, **Generic name**, or **Disease name**. Search results show the pharmacy’s inventory and matching catalog listings on the same screen. The 25,188 bundled DRAP entries are available offline. Disease search uses indications recorded in the pharmacy’s inventory and the small set of catalog entries with independently verified indications. See [data provenance](backend/app/data/README.md).
+Open **Medicines** to browse one list of local inventory and offline listings. Use the optional **Medicine name**, **Generic name**, **Disease name**, or stock-status filters on the same screen. The 25,188 bundled DRAP entries are available offline. Disease search uses indications recorded in the pharmacy’s inventory and the small set of catalog entries with independently verified indications. See [data provenance](backend/app/data/README.md).
 
-Select **Add product** on a catalog result and verify the product’s strength, barcode and local prices against the physical pack. Receive its batch to update the **Usable units** count. The dashboard displays the searchable catalog count and the pharmacy’s stock count separately.
+Select **Add stock** on a reference listing and verify the product’s strength, barcode and local prices against the physical pack. After saving the product details, receive its batch to update **Usable units**. The dashboard displays **Total medicines** on the left and **Usable units** alongside it. Select **Usable stock** in the header to see every medicine with usable units. Expand a medicine’s batches to see the remaining quantities and expiry dates, or open all usable batches.
 
 Open **Pharmacy Inventory Practice** from the Windows Start menu to test the full workflow with 1,000 named catalog products and sample batches. This uses separate local data and login. Existing trial history remains accessible there. The regular app continues to use the pharmacy’s original database. Past receipts and stock movements remain readable.
 

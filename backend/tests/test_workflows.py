@@ -700,3 +700,49 @@ def test_catalog_and_practice_stock_use_real_names_without_changing_live_stock(a
     assert overview["practice_inventory"] and overview["usable_units"] > PRACTICE_COUNT
     result = client.get("/api/medicines/lookup?mode=condition&q=Fever").json["medicines"]
     assert any(row["name"] == "Panadol Tablet" and row["usable_stock"] > 0 for row in result)
+
+
+
+def test_usable_stock_breakdown_drives_dashboard_total(app, client):
+    headers = login(client)
+    first = lookup_product(client, headers, "Medicine with two usable batches")
+    old = receipt(client, headers, first, number="EXPIRED", offset=-1, quantity=100).json["id"]
+    earliest = receipt(client, headers, first, number="NEXT", offset=1, quantity=4).json["id"]
+    later = receipt(client, headers, first, number="LATER", offset=30, quantity=10).json["id"]
+    receipt(client, headers, first, number="ARCHIVED", quantity=70)
+    second = lookup_product(client, headers, "Medicine without usable stock")
+    receipt(client, headers, second, number="ONLY-EXPIRED", offset=-1)
+    third = lookup_product(client, headers, "Medicine with usable stock")
+    receipt(client, headers, third, number="GOOD", quantity=3)
+    with app.app_context():
+        archived = db.session.scalar(db.select(Batch).where(Batch.number == "ARCHIVED"))
+        archived.archived = True
+        db.session.commit()
+
+    dashboard = client.get("/api/dashboard").json
+    assert dashboard["usable_units"] == 17
+    assert [(item["id"], item["units"]) for item in dashboard["usable_stock"]] == [(first, 14), (third, 3)]
+    assert [row["id"] for row in dashboard["usable_stock"][0]["batches"]] == [earliest, later]
+    assert all(old != row["id"] for item in dashboard["usable_stock"] for row in item["batches"])
+
+
+def test_medicines_open_as_one_paginated_list(client):
+    headers = login(client)
+    first = client.get("/api/medicine-list").json
+    assert first["total"] == 25188 and len(first["medicines"]) == 10
+    assert not any(row["medicine_id"] for row in first["medicines"])
+    second = client.get("/api/medicine-list?page=2").json
+    assert second["page"] == 2
+    assert second["medicines"][0] != first["medicines"][0]
+    product_id = lookup_product(client, headers, "Panadol Tablet",
+                                generic_name="PARACETAMOL ", conditions=["Fever"])
+    receipt(client, headers, product_id, quantity=36)
+
+    overview = client.get("/api/dashboard").json
+    assert overview["total_medicines"] == client.get("/api/medicine-list").json["total"] == 25188
+    by_name = client.get("/api/medicine-list?mode=medicine&q=Panad").json["medicines"]
+    assert len([row for row in by_name if row["name"] == "Panadol Tablet"]) == 1
+    assert (by_name[0]["medicine_id"], by_name[0]["usable_units"]) == (product_id, 36)
+    assert client.get("/api/medicine-list?stock=in&mode=generic&q=PARACETAMOL").json["medicines"][0]["medicine_id"] == product_id
+    assert client.get("/api/medicine-list?stock=in&mode=condition&q=fever").json["medicines"][0]["medicine_id"] == product_id
+    assert client.get("/api/medicine-list?stock=out").json["total"] == 0

@@ -22,12 +22,11 @@ import {
 import { api } from "./api";
 import Auth from "./Auth";
 import Dashboard from "./Dashboard";
-import Catalog, { catalogGroups } from "./Catalog";
 import PrescriptionRegister from "./PrescriptionRegister";
 import MedicineLookup from "./MedicineLookup";
 import RecordForm from "./Forms";
 import Checkout from "./Checkout";
-import { Badge, Empty, ErrorMessage, Table } from "./components/UI";
+import { Badge, Empty, ErrorMessage, Modal, Table } from "./components/UI";
 
 const navigation = [
   ["dashboard", "Overview", LayoutDashboard],
@@ -56,6 +55,8 @@ export default function App() {
     [notice, setNotice] = useState(""),
     [modal, setModal] = useState(null),
     [receiving, setReceiving] = useState(false),
+    [receivingProduct, setReceivingProduct] = useState(null),
+    [details, setDetails] = useState(null),
     [mobile, setMobile] = useState(false);
   const [query, setQuery] = useState(""),
     [status, setStatus] = useState(""),
@@ -73,6 +74,8 @@ export default function App() {
     setOverviewPanel(null);
     setModal(null);
     setReceiving(false);
+    setReceivingProduct(null);
+    setDetails(null);
     setMobile(false);
     setNotice("");
     setError("");
@@ -155,6 +158,8 @@ export default function App() {
     setCatalogStock(productStock);
     setHistoryPage(1);
     setReceiving(false);
+    setReceivingProduct(null);
+    setDetails(null);
     setMobile(false);
     setQuery("");
     setNotice("");
@@ -163,6 +168,10 @@ export default function App() {
   function openReceiving() {
     navigate("batches");
     setReceiving(true);
+  }
+  function receiveMedicine(id) {
+    openReceiving();
+    setReceivingProduct(id);
   }
   async function logout() {
     try {
@@ -188,9 +197,14 @@ export default function App() {
       : receipt;
   }
   function saved(result) {
-    closeForm();
+    if (modal.type === "medicine" && modal.referenceProduct) {
+      receiveMedicine(result.id);
+      setNotice("Medicine added. Enter the batch details to receive stock.");
+    } else {
+      closeForm();
+      setNotice(modal.type === "sale" ? saleNotice(result) : "Record saved successfully.");
+    }
     setRefresh((r) => r + 1);
-    setNotice(modal.type === "sale" ? saleNotice(result) : "Record saved successfully.");
   }
   if (initial || !splashReady)
     return (
@@ -209,9 +223,6 @@ export default function App() {
         }}
       />
     );
-  const groups = page === "medicines"
-    ? catalogGroups(catalogStock === "out" ? medicines.filter((medicine) => medicine.usable_stock === 0) : medicines, query)
-    : [];
   const pageTitle = navigation.find(([id]) => id === page)?.[1];
   const formTitle = modal && {
     medicine: modal.record ? "Edit product" : (modal.brand || modal.family) ? "Add variant" : "Add product",
@@ -228,9 +239,13 @@ export default function App() {
   const filteredBatches = batches.filter(
     (b) =>
       (!status || b.status === status) &&
-      (!stock || (stock === "available" ? b.quantity > 0 : b.quantity === 0)) &&
+      (!stock ||
+        (stock === "available" && b.quantity > 0) ||
+        (stock === "usable" && b.quantity > 0 && b.status !== "expired") ||
+        (stock === "empty" && b.quantity === 0)) &&
       `${b.medicine} ${b.number}`.toLowerCase().includes(query.toLowerCase()),
   );
+  const detailProduct = details && medicines.find((medicine) => medicine.id === details.medicine_id);
   return (
     <div className="app-shell">
       <aside className={`sidebar ${mobile ? "open" : ""}`}>
@@ -319,13 +334,18 @@ export default function App() {
           {page === "dashboard" && !modal && (
             <div className="overview-actions">
               {[
+                ["usable", "Usable stock", Layers],
                 ["expiry", "Expiry watch", Clock3],
                 ["stock", "Low stock", TrendingDown],
               ].map(([id, label, Icon]) => (
                 <button className="button outline" key={id} type="button" disabled={!data}
                   aria-expanded={overviewPanel === id}
                   aria-controls={overviewPanel === id ? "overview-details" : undefined}
-                  onClick={() => setOverviewPanel((current) => current === id ? null : id)}>
+                  onClick={() => {
+                    const next = overviewPanel === id ? null : id;
+                    setOverviewPanel(next);
+                    if (next === "usable") setRefresh((revision) => revision + 1);
+                  }}>
                   <Icon size={16} aria-hidden="true" /> {label}
                 </button>
               ))}
@@ -350,7 +370,7 @@ export default function App() {
             )}
             {page === "medicines" && canReceive && !modal && (
               <button className="button" onClick={() => setModal({ type: "medicine" })}>
-                <Plus size={17} /> Add product
+                <Plus size={17} /> Add medicine
               </button>
             )}
             {receiving && (
@@ -418,20 +438,26 @@ export default function App() {
           {page === "dashboard" && (
             <Dashboard data={data} onNavigate={navigate} activePanel={overviewPanel} />
           )}
-          {page === "medicines" && catalogStock !== "out" && (
-            <MedicineLookup key={refresh} onAdd={canReceive ? (product) => setModal({
-              type: "medicine", category: "Medicine", referenceProduct: product,
-            }) : undefined} onEdit={canReceive ? (id) => {
-              const record = medicines.find((medicine) => medicine.id === id);
-              if (record) setModal({ type: "medicine", record });
-            } : undefined} />
+          {page === "medicines" && (
+            <MedicineLookup
+              key={catalogStock}
+              initialStock={catalogStock}
+              revision={refresh}
+              onDetails={setDetails}
+              onAdd={canReceive ? (product) => setModal({
+                type: "medicine", category: "Medicine", referenceProduct: product,
+              }) : undefined}
+            />
           )}
           {page === "batches" && canReceive && receiving && (
             <section className="panel receiving-panel" aria-labelledby="receiving-title">
               <header className="panel-header"><h2 id="receiving-title">Receive stock</h2></header>
-              <RecordForm
+              {receivingProduct && !medicines.some((medicine) => medicine.id === receivingProduct) ? (
+                <p className="loading" role="status">Loading medicine…</p>
+              ) : <RecordForm
                 key={receiptVersion}
                 type="receive"
+                initialMedicine={receivingProduct}
                 medicines={medicines}
                 batches={batches}
                 onClose={() => setReceiving(false)}
@@ -440,119 +466,75 @@ export default function App() {
                   setRefresh((version) => version + 1);
                   setNotice("Stock received.");
                 }}
-              />
+              />}
             </section>
           )}
-          {["medicines", "batches"].includes(page) && (
+          {page === "batches" && (
             <section className="panel">
-              {page === "medicines" && <header className="panel-header"><h2>Your inventory</h2></header>}
-              {page === "batches" && receiving && (
-                <header className="panel-header batch-list-header"><h2>Existing batches</h2></header>
-              )}
+              {receiving && <header className="panel-header batch-list-header"><h2>Existing batches</h2></header>}
               <div className="table-toolbar">
                 <label className="search">
                   <Search size={18} />
-                  <input
-                    aria-label={page === "medicines" ? "Filter your inventory" : "Search batches"}
-                    placeholder={
-                      page === "medicines"
-                        ? "Search brand, product, or barcode…"
-                        : "Search medicine or batch…"
-                    }
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                  />
+                  <input aria-label="Search batches" placeholder="Search medicine or batch…"
+                    value={query} onChange={(e) => setQuery(e.target.value)} />
                 </label>
-                {page === "medicines" && (
-                  <select aria-label="Product stock" value={catalogStock}
-                    onChange={(event) => setCatalogStock(event.target.value)}>
-                    <option value="">All products</option>
-                    <option value="out">Out of stock</option>
-                  </select>
-                )}
-                {page === "batches" && (
-                  <>
-                    <select
-                      aria-label="Expiry status"
-                      value={status}
-                      onChange={(e) => setStatus(e.target.value)}
-                    >
-                      <option value="">All expiry statuses</option>
-                      <option value="normal">Normal</option>
-                      <option value="near_expiry">Near expiry</option>
-                      <option value="expired">Expired</option>
-                    </select>
-                    <select
-                      aria-label="Stock condition"
-                      value={stock}
-                      onChange={(e) => setStock(e.target.value)}
-                    >
-                      <option value="">All stock</option>
-                      <option value="available">In stock</option>
-                      <option value="empty">Empty</option>
-                    </select>
-                  </>
-                )}
-                <span className="result-count">
-                  {page === "medicines"
-                    ? `${groups.length.toLocaleString()} product ${groups.length === 1 ? "family" : "families"} · ${groups.reduce((sum, group) => sum + group.variants.length, 0).toLocaleString()} variants`
-                    : `${filteredBatches.length.toLocaleString()} batches`}
-                </span>
+                <select aria-label="Expiry status" value={status} onChange={(e) => setStatus(e.target.value)}>
+                  <option value="">All expiry statuses</option>
+                  <option value="normal">Normal</option>
+                  <option value="near_expiry">Near expiry</option>
+                  <option value="expired">Expired</option>
+                </select>
+                <select aria-label="Stock condition" value={stock} onChange={(e) => setStock(e.target.value)}>
+                  <option value="">All stock</option>
+                  <option value="available">In stock</option>
+                  <option value="usable">Usable stock</option>
+                  <option value="empty">Empty</option>
+                </select>
+                <span className="result-count">{filteredBatches.length.toLocaleString()} batches</span>
               </div>
-              {page === "medicines" ? (
-                <Catalog
-                  key={`${catalogStock}:${query}`}
-                  groups={groups}
-                  query={query}
-                  emptyMessage={catalogStock === "out" && "No out-of-stock products match this view."}
-                  onEdit={canReceive ? (record) => setModal({ type: "medicine", record }) : undefined}
-                  onAdd={canReceive ? (brand, family, category) => setModal({ type: "medicine", brand, family, category }) : undefined}
-                />
-              ) : (
-                <Table
-                  columns={[
-                    "Medicine / batch",
-                    "Purchase date",
-                    "Manufacturing date",
-                    "Expiry date",
-                    "Quantity",
-                    "Status",
-                    ...(canReceive ? ["Action"] : []),
-                  ]}
-                  rows={filteredBatches}
-                  empty="No batches match these filters."
-                  render={(b) => (
-                    <tr key={b.id}>
+              <Table
+                columns={[
+                  "Medicine / batch",
+                  "Purchase date",
+                  "Manufacturing date",
+                  "Expiry date",
+                  "Quantity",
+                  "Status",
+                  ...(canReceive ? ["Action"] : []),
+                ]}
+                rows={filteredBatches}
+                empty="No batches match these filters."
+                render={(b) => (
+                  <tr key={b.id}>
+                    <td>
+                      <strong>
+                        {b.medicine}{" "}
+                        <span className="muted">{b.strength}</span>
+                      </strong>
+                      <small>{b.number}</small>
+                    </td>
+                    <td>{b.purchase_date}</td>
+                    <td>{b.manufacturing_date || "—"}</td>
+                    <td>{b.expiry_date}</td>
+                    <td>{b.quantity}</td>
+                    <td>
+                      <Badge status={b.status} />
+                    </td>
+                    {canReceive && (
                       <td>
-                        <strong>
-                          {b.medicine}{" "}
-                          <span className="muted">{b.strength}</span>
-                        </strong>
-                        <small>{b.number}</small>
+                        <button
+                          className="text-button"
+                          onClick={() =>
+                            setModal({ type: "adjust", record: b })
+                          }
+                        >
+                          Adjust
+                        </button>
                       </td>
-                      <td>{b.purchase_date}</td>
-                      <td>{b.manufacturing_date || "—"}</td>
-                      <td>{b.expiry_date}</td>
-                      <td>{b.quantity}</td>
-                      <td>
-                        <Badge status={b.status} />
-                      </td>
-                      {canReceive && (
-                        <td>
-                          <button
-                            className="text-button"
-                            onClick={() =>
-                              setModal({ type: "adjust", record: b })
-                            }
-                          >
-                            Adjust
-                          </button>
-                        </td>
-                      )}
-                    </tr>
-                  )}
-                />
-              )}
+                    )}
+                  </tr>
+                )}
+              />
             </section>
           )}
           {page === "sales" && canSell && (
@@ -733,6 +715,38 @@ export default function App() {
           )}
         </main>
       </div>
+      {details && <Modal title={details.name} onClose={() => setDetails(null)}>
+        <div className="record-form medicine-details">
+          <dl>
+            <dt>Generic name</dt><dd>{details.generic_name || "—"}</dd>
+            <dt>Strength or pack size</dt><dd>{details.strength || "—"}</dd>
+            <dt>Usable units</dt><dd>{details.usable_units.toLocaleString()}</dd>
+            {detailProduct && <>
+              <dt>Barcode</dt><dd>{detailProduct.barcode || "—"}</dd>
+              <dt>Sale Price 1</dt><dd>{detailProduct.unit_price ?? "—"}</dd>
+              <dt>Sale Price 2</dt><dd>{detailProduct.wholesale_price ?? "—"}</dd>
+            </>}
+            {details.reference && <>
+              <dt>DRAP registration</dt><dd>{details.reference.registration}</dd>
+              <dt>Registration holder</dt><dd>{details.reference.holder}</dd>
+            </>}
+          </dl>
+          {canReceive && detailProduct && (
+            <div className="button-row">
+              <button className="button outline" onClick={() => {
+                setDetails(null);
+                setModal({ type: "medicine", record: detailProduct });
+              }}>Edit product</button>
+              {(detailProduct.brand || detailProduct.family) && <button className="button outline" onClick={() => {
+                const { brand, family, category } = detailProduct;
+                setDetails(null);
+                setModal({ type: "medicine", brand, family, category });
+              }}>Add variant</button>}
+              <button className="button" onClick={() => receiveMedicine(detailProduct.id)}>Receive stock</button>
+            </div>
+          )}
+        </div>
+      </Modal>}
     </div>
   );
 }

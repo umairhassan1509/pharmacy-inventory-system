@@ -25,6 +25,7 @@ def batch_dict(batch):
         id=batch.id,
         medicine_id=batch.medicine_id,
         medicine=batch.medicine.name,
+        brand=batch.medicine.brand,
         strength=batch.medicine.strength,
         number=batch.number,
         quantity=batch.quantity,
@@ -45,6 +46,15 @@ def medicine_stock():
     return (db.select(Medicine, func.coalesce(usable.c.usable, 0))
             .outerjoin(usable, usable.c.medicine_id == Medicine.id)
             .where(Medicine.archived.is_(False)))
+
+
+def lookup_key(value):
+    return " ".join((value or "").split()).casefold()
+
+
+def product_key(medicine):
+    parts = (medicine.generic_name, medicine.strength, medicine.dosage_form, medicine.route, medicine.release_type)
+    return tuple(map(lookup_key, parts)) if all(parts) else None
 
 
 def product_family(medicine):

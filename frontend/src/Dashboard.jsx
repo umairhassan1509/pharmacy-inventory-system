@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Package,
   Layers,
@@ -5,36 +6,32 @@ import {
   TrendingDown,
   ArrowRight,
 } from "lucide-react";
-import { Badge } from "./components/UI";
+import { Badge, Table } from "./components/UI";
 export default function Dashboard({ data, onNavigate, activePanel }) {
   if (!data) return <p className="loading">Loading your stock overview…</p>;
   const stats = [
-    ["Product families", data.medicine_count, Package, "blue"],
-    ["Usable units", data.usable_units, Layers, "green"],
-    ["Near-expiry batches", data.near_expiry_count, Clock3, "orange"],
-    ["Low-stock families", data.low_stock_count, TrendingDown, "purple"],
+    ["Total medicines", data.total_medicines ?? data.medicine_count, Package, "blue", "Listings in Medicines"],
+    ["Usable units", data.usable_units, Layers, "green", "Total across all unexpired stock"],
+    ["Near-expiry batches", data.near_expiry_count, Clock3, "orange", "Within the expiry watch period"],
+    ["Low-stock medicines", data.low_stock_count, TrendingDown, "purple", "At or below minimum"],
   ];
   return (
     <>
-      {typeof data.reference_medicines === "number" && (
-        <div className="panel catalog-overview">
-          <div><strong>{data.reference_medicines.toLocaleString()}</strong> medicines in the searchable catalog</div>
-          <button className="text-button" type="button" onClick={() => onNavigate("medicines")}>Find medicines</button>
-        </div>
-      )}
       <section className="stats-grid">
-        {stats.map(([name, value, Icon, color]) => (
-          <article className="stat" key={name}>
+        {stats.map(([name, value, Icon, color, description]) => (
+          <article className={name === "Usable units" ? "stat usable-total" : "stat"} key={name}>
             <span className={`stat-icon ${color}`}>
               <Icon size={20} />
             </span>
             <p>{name}</p>
             <strong>{value.toLocaleString()}</strong>
-            {name === "Usable units" && value === 0 && <small>No unexpired stock recorded</small>}
+            <small>{description}</small>
           </article>
         ))}
       </section>
-      {activePanel ? (
+      {activePanel === "usable" ? (
+        <UsableStock data={data} onNavigate={onNavigate} />
+      ) : activePanel ? (
         <div className="dashboard-details" id="overview-details" key={activePanel}>
           <section className="panel" aria-labelledby="overview-details-title">
             <header className="panel-header">
@@ -51,6 +48,59 @@ export default function Dashboard({ data, onNavigate, activePanel }) {
         <OverviewPanels data={data} onNavigate={onNavigate} />
       )}
     </>
+  );
+}
+
+function UsableStock({ data, onNavigate }) {
+  const [requestedPage, setPage] = useState(1);
+  const rows = data.usable_stock ?? [];
+  const pageSize = 10;
+  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const page = Math.min(requestedPage, pages);
+  const start = (page - 1) * pageSize;
+  const productName = (row) => row.brand && !row.name.toLowerCase().startsWith(row.brand.toLowerCase())
+    ? `${row.brand} · ${row.name}` : row.name;
+  return (
+    <div className="dashboard-details" id="overview-details">
+      <section className="panel usable-stock-panel" aria-labelledby="usable-stock-title">
+        <header className="panel-header">
+          <div>
+            <h3 id="usable-stock-title">Usable stock by medicine</h3>
+            <p className="form-help">{data.usable_units.toLocaleString()} usable units across {rows.length.toLocaleString()} medicines</p>
+          </div>
+          <button className="text-button" type="button" onClick={() => onNavigate("batches", { batchStock: "usable" })}>
+            View all usable batches
+          </button>
+        </header>
+        <Table columns={["Medicine", "Usable units", "Usable batches", "Next expiry"]}
+          rows={rows.slice(start, start + pageSize)} empty="No unexpired stock is available."
+          render={(row) => (
+            <tr key={row.id}>
+              <td><strong>{productName(row)}</strong><small>{row.strength}</small></td>
+              <td className="quantity-cell">{row.units.toLocaleString()}</td>
+              <td><details className="usable-batches">
+                <summary aria-label={`Usable batches for ${productName(row)}`}>
+                  {row.batches.length} {row.batches.length === 1 ? "batch" : "batches"}
+                </summary>
+                <ul>{row.batches.map((batch) => (
+                  <li key={batch.id}><strong>{batch.number}</strong> · {batch.quantity.toLocaleString()} units · {batch.expiry_date}</li>
+                ))}</ul>
+              </details></td>
+              <td>{row.batches[0]?.expiry_date ?? "—"}</td>
+            </tr>
+          )} />
+        {rows.length > 0 && <div className="pagination medicine-pager">
+          <span>Showing {start + 1}–{Math.min(start + pageSize, rows.length)} of {rows.length.toLocaleString()} medicines</span>
+          {pages > 1 && <div className="button-row">
+            <button className="button outline" type="button" disabled={page <= 1}
+              onClick={() => setPage(page - 1)}>Previous</button>
+            <span>Page {page} of {pages}</span>
+            <button className="button outline" type="button" disabled={page >= pages}
+              onClick={() => setPage(page + 1)}>Next</button>
+          </div>}
+        </div>}
+      </section>
+    </div>
   );
 }
 
@@ -107,7 +157,7 @@ function OverviewPanels({ data, onNavigate }) {
             <ArrowRight size={16} aria-hidden="true" />
           </button>
           <button type="button" onClick={() => onNavigate("medicines", { productStock: "out" })}>
-            <span>Families with out-of-stock variants</span>
+            <span>Out-of-stock medicines</span>
             <strong>{data.out_of_stock_count.toLocaleString()}</strong>
             <ArrowRight size={16} aria-hidden="true" />
           </button>

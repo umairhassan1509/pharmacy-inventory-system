@@ -7,7 +7,7 @@ from .extensions import db
 from .models import Batch, Medicine, Movement
 from .pricing import BUYER_PRICE_FIELDS, buyer_price, hundredths, pricing_terms
 from .security import roles_required
-from .services import batch_dict, medicine_rows, medicine_stock, settings
+from .services import batch_dict, lookup_key, medicine_rows, medicine_stock, product_key, settings
 from .validation import body, day, integer, request_key, text
 
 inventory = Blueprint("inventory", __name__, url_prefix="/api")
@@ -16,23 +16,6 @@ inventory = Blueprint("inventory", __name__, url_prefix="/api")
 CATALOG_FIELDS = {"generic_name": 160, "dosage_form": 80, "route": 80, "release_type": 80}
 CONDITION_LIMIT = 40
 TAX_CATEGORIES = {"DEFAULT", "STANDARD-RATED", "REDUCED-RATED", "ZERO-RATED", "EXEMPT"}
-
-
-def lookup_key(value):
-    return " ".join((value or "").split()).casefold()
-
-
-def product_key(medicine):
-    parts = (
-        medicine.generic_name,
-        medicine.strength,
-        medicine.dosage_form,
-        medicine.route,
-        medicine.release_type,
-    )
-    if all(parts):
-        return tuple(map(lookup_key, parts))
-    return None
 
 
 def stock_match(medicine, quantity):

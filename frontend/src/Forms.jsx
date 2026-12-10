@@ -18,6 +18,7 @@ export default function RecordForm({
   medicines,
   batches,
   referenceProduct,
+  initialMedicine,
   canEditLookup = false,
   prescriptionOnly = false,
   onSaved,
@@ -26,7 +27,7 @@ export default function RecordForm({
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [medicine, setMedicine] = useState(
-    String(record?.medicine_id || medicines[0]?.id || ""),
+    String(initialMedicine || record?.medicine_id || medicines[0]?.id || ""),
   );
   const [batch, setBatch] = useState(String(record?.id || ""));
   const [suggestion, setSuggestion] = useState(null);

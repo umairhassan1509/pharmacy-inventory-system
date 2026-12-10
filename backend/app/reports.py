@@ -7,7 +7,7 @@ from .extensions import db
 from .models import Batch, Invoice, Medicine, Movement, Sale
 from .pricing import display_amount, sale_amounts, sale_tax_amounts
 from .security import roles_required
-from .registry import registration_records
+from .registry import medicine_listing_count, registration_records
 from .services import batch_dict, medicine_rows
 
 reports = Blueprint("reports", __name__, url_prefix="/api")
@@ -16,7 +16,7 @@ reports = Blueprint("reports", __name__, url_prefix="/api")
 @reports.get("/dashboard")
 @roles_required()
 def dashboard():
-    medicines = medicine_rows(include_family=True)
+    medicines = medicine_rows(include_lookup=True)
     batches = [
         batch_dict(b)
         for b in db.session.scalars(
@@ -28,6 +28,24 @@ def dashboard():
         )
     ]
     alerts = [b for b in batches if b["status"] != "normal"]
+    usable_by_medicine = {}
+    for batch in batches:
+        if batch["status"] == "expired":
+            continue
+        medicine_id = batch["medicine_id"]
+        if medicine_id not in usable_by_medicine:
+            usable_by_medicine[medicine_id] = {
+                "id": medicine_id,
+                "name": batch["medicine"],
+                "brand": batch["brand"],
+                "strength": batch["strength"],
+                "units": 0,
+                "batches": [],
+            }
+        row = usable_by_medicine[medicine_id]
+        row["units"] += batch["quantity"]
+        row["batches"].append({field: batch[field] for field in ("id", "number", "quantity", "expiry_date")})
+    usable_stock = sorted(usable_by_medicine.values(), key=lambda row: (-row["units"], row["name"].casefold()))
     today = date.today()
     today_start = local_midnight_utc(today)
     tomorrow_start = local_midnight_utc(today + timedelta(days=1))
@@ -46,13 +64,15 @@ def dashboard():
     return jsonify(
         medicine_count=len({m["family_key"] for m in medicines}),
         reference_medicines=len(registration_records()),
+        total_medicines=medicine_listing_count(medicines),
         practice_inventory=current_app.config.get("PRACTICE_INVENTORY", False),
-        usable_units=sum(m["usable_stock"] for m in medicines),
-        low_stock_count=len({m["family_key"] for m in medicines if m["low_stock"]}),
+        usable_units=sum(row["units"] for row in usable_stock),
+        usable_stock=usable_stock,
+        low_stock_count=sum(m["low_stock"] for m in medicines),
         near_expiry_count=sum(b["status"] == "near_expiry" for b in batches),
         expired_count=sum(b["status"] == "expired" for b in batches),
         sold_today=int(sold),
-        out_of_stock_count=len({m["family_key"] for m in medicines if m["usable_stock"] == 0}),
+        out_of_stock_count=sum(m["usable_stock"] == 0 for m in medicines),
         sales_summary=sales_summary(today) if g.user.role in ("admin", "manager") else None,
         recent_activity=[
             {
