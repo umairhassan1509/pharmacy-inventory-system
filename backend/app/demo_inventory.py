@@ -2,6 +2,7 @@
 
 from datetime import date, timedelta
 from itertools import batched
+from random import Random
 
 from flask import current_app
 
@@ -10,6 +11,7 @@ from .models import Batch, Medicine, Movement, Settings, User
 from .registry import CONDITIONS_BY_REGISTRATION, indexed_listings, listing_identity_counts
 
 OPENING_PREFIX = "catalog-demo-v1:"
+DEMO_MEDICINE_COUNT = 10_000
 
 
 def seed_demo_inventory():
@@ -32,11 +34,14 @@ def seed_demo_inventory():
             raise RuntimeError("Create the demo administrator before loading the inventory.")
 
         counts = listing_identity_counts()
-        products = (
+        eligible = [
             row for row, _, _, identity in indexed_listings()
             if identity and counts[identity] == 1
             and len(row["name"]) <= 120 and len(row["composition"]) <= 160
-        )
+        ]
+        featured = [row for row in eligible if row["registration"] in CONDITIONS_BY_REGISTRATION]
+        remaining = [row for row in eligible if row["registration"] not in CONDITIONS_BY_REGISTRATION]
+        products = featured + Random(0).sample(remaining, DEMO_MEDICINE_COUNT - len(featured))
         today = date.today()
         for group in batched(enumerate(products, start=1), 500):
             medicines = [
