@@ -270,7 +270,7 @@ export default function App() {
           }}
         >
           <img className="brand-mark" src="/pharmacy-logo.webp" alt="" />
-          <span>{data?.demo_inventory ? "Pharmacy Demo" : "Pharmacy"}</span>
+          <span>Pharmacy</span>
         </a>
         <button
           className="mobile-close icon-button"
