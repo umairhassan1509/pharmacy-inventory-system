@@ -131,7 +131,7 @@ def open_window(app, home):
         webview.settings["ALLOW_DOWNLOADS"] = True
         webview.settings["ALLOW_FILE_URLS"] = False
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
-        title = "Pharmacy Inventory Demo" if app.config["DEMO_INVENTORY"] else {
+        title = "Pharmacy Inventory" if app.config["DEMO_INVENTORY"] else {
             "Recovery": "Recovered backup",
         }.get(home.name, "")
         window = webview.create_window(
