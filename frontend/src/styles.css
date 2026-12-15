@@ -1768,6 +1768,10 @@ th {
 .sale-tax .field, .sale-tax p, .sale-buyer p {
   margin: 0;
 }
+.sale-tax .tax-classification {
+  grid-column: 1 / -1;
+  margin-top: 0.5rem;
+}
 .sale-tax p {
   grid-column: 1 / -1;
 }

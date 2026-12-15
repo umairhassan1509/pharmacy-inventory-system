@@ -26,6 +26,7 @@ import PrescriptionRegister from "./PrescriptionRegister";
 import MedicineLookup from "./MedicineLookup";
 import RecordForm from "./Forms";
 import Checkout from "./Checkout";
+import SalesReceipt from "./SalesReceipt";
 import { Badge, Empty, ErrorMessage, Modal, Table } from "./components/UI";
 
 const navigation = [
@@ -69,7 +70,11 @@ export default function App() {
   const [refresh, setRefresh] = useState(0),
     [receiptVersion, setReceiptVersion] = useState(0),
     [loading, setLoading] = useState(false);
+  const [receiptVisible, setReceiptVisible] = useState(false);
+  const [directReceipt, setDirectReceipt] = useState(null);
   function returnToSignIn() {
+    setDirectReceipt(null);
+    setReceiptVisible(false);
     setUser(null);
     setPage("dashboard");
     setOverviewPanel(null);
@@ -98,17 +103,17 @@ export default function App() {
     return () => window.removeEventListener("session-expired", returnToSignIn);
   }, []);
   useEffect(() => {
-    if (!user) return;
+    if (!user || receiptVisible) return;
     const controller = new AbortController();
     api("/dashboard?summary=1", { signal: controller.signal })
       .then(setData)
       .catch((e) => { if (e.name !== "AbortError") setError(e.message); });
     return () => controller.abort();
-  }, [user, refresh]);
+  }, [user, refresh, receiptVisible]);
   const needsBatches = page === "batches" || page === "sales" || modal?.type === "sale";
   const needsMedicines = needsBatches || Boolean(details?.medicine_id);
   useEffect(() => {
-    if (!user || !needsMedicines) {
+    if (!user || !needsMedicines || receiptVisible) {
       setLoading(false);
       return;
     }
@@ -124,9 +129,9 @@ export default function App() {
       .catch((e) => { if (e.name !== "AbortError") setError(e.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [user, refresh, needsMedicines, needsBatches]);
+  }, [user, refresh, needsMedicines, needsBatches, receiptVisible]);
   useEffect(() => {
-    if (!user) return;
+    if (!user || receiptVisible) return;
     let cancelled = false;
     const request =
       page === "users"
@@ -150,7 +155,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [user, page, kind, dates, historyPage, refresh]);
+  }, [user, page, kind, dates, historyPage, refresh, receiptVisible]);
   const canReceive = user && ["admin", "inventory"].includes(user.role),
     canSell = user && ["admin", "pharmacist"].includes(user.role),
     canReport = user && ["admin", "manager"].includes(user.role);
@@ -158,6 +163,8 @@ export default function App() {
     if (modal || receiving) pageHeading.current?.focus();
   }, [modal, receiving]);
   function navigate(p, { expiry = "", batchStock = "", productStock = "" } = {}) {
+    setDirectReceipt(null);
+    setReceiptVisible(false);
     setPage(p);
     setModal(null);
     setOverviewPanel(null);
@@ -197,21 +204,17 @@ export default function App() {
       setError(e.message);
     }
   }
-  function saleNotice(result) {
-    const receipt = result.register_number
-      ? `Sale recorded. Prescription register entry #${result.register_number}.`
-      : "Sale recorded and stock updated.";
-    return result.pricing
-      ? `${receipt} Total PKR ${result.pricing.amount_payable_pkr ?? result.pricing.total_pkr}.`
-      : receipt;
-  }
   function saved(result) {
-    if (modal.type === "medicine" && modal.referenceProduct) {
+    if (result.invoice) {
+      setDirectReceipt(result.invoice);
+      setReceiptVisible(true);
+      closeForm();
+    } else if (modal.type === "medicine" && modal.referenceProduct) {
       receiveMedicine(result.id);
       setNotice("Medicine added. Enter the batch details to receive stock.");
     } else {
       closeForm();
-      setNotice(modal.type === "sale" ? saleNotice(result) : "Record saved successfully.");
+      setNotice("Record saved successfully.");
     }
     setRefresh((r) => r + 1);
   }
@@ -437,7 +440,11 @@ export default function App() {
               Updating workspace…
             </p>
           )}
-          <div hidden={!!modal} className="page-content">
+          {directReceipt && <SalesReceipt invoice={directReceipt} onClose={() => {
+            setDirectReceipt(null);
+            setReceiptVisible(false);
+          }} />}
+          <div hidden={!!modal || !!directReceipt} className="page-content">
           {page === "dashboard" && (
             <Dashboard data={data} onNavigate={navigate} activePanel={overviewPanel} />
           )}
@@ -555,6 +562,7 @@ export default function App() {
               medicines={medicines}
               batches={batches}
               onSaved={() => setRefresh((value) => value + 1)}
+              onReceiptVisibility={setReceiptVisible}
               onSingleSale={() => setModal({ type: "sale" })}
             />
           )}

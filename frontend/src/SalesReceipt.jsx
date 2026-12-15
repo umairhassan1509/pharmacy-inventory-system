@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { buyerLabels, taxLabels } from "./SaleBuyer";
+import { buyerLabels, schemeLabels, taxLabels } from "./SaleBuyer";
 
 function ReceiptContent({ invoice, className }) {
   return (
@@ -13,6 +13,7 @@ function ReceiptContent({ invoice, className }) {
         {invoice.buyer_type && <><br />Buyer: {buyerLabels[invoice.buyer_type]}</>}
         {invoice.sale_price && <><br />Pricing: Sale Price {invoice.sale_price}</>}
         {invoice.tax_status && <><br />Income tax status: {taxLabels[invoice.tax_status]}</>}
+        {schemeLabels[invoice.tax_scheme] && <><br />Tax classification: {schemeLabels[invoice.tax_scheme]}</>}
       </p>
       <table aria-label="Receipt items">
         <thead><tr><th scope="col">Item / batch</th><th scope="col">Qty</th><th scope="col">Unit PKR</th><th scope="col">Total PKR</th></tr></thead>
@@ -41,15 +42,30 @@ function ReceiptContent({ invoice, className }) {
   );
 }
 
-export default function SalesReceipt({ invoice, onClose, printAfterSave }) {
+export default function SalesReceipt({ invoice, onClose }) {
   const heading = useRef(null);
-  useEffect(() => {
-    heading.current?.focus();
-    if (printAfterSave) {
-      const frame = requestAnimationFrame(() => window.print());
-      return () => cancelAnimationFrame(frame);
+  const [printError, setPrintError] = useState("");
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => { heading.current?.focus(); }, [invoice.number]);
+
+  async function printReceipt() {
+    const desktop = window.pywebview?.api;
+    if (!desktop?.print_receipt) {
+      window.print();
+      return;
     }
-  }, [invoice.number, printAfterSave]);
+    setPrintError("");
+    setPrinting(true);
+    try {
+      if (!await desktop.print_receipt()) {
+        setPrintError("Windows print preview could not open. This receipt is saved and can be reopened.");
+      }
+    } catch {
+      setPrintError("Windows print preview could not open. This receipt is saved and can be reopened.");
+    } finally {
+      setPrinting(false);
+    }
+  }
   const prescriptionNumbers = invoice.items.map((item) => item.register_number).filter(Boolean);
   return (
     <section className="panel receipt-page" aria-label={`Receipt #${invoice.number}`}>
@@ -59,8 +75,9 @@ export default function SalesReceipt({ invoice, onClose, printAfterSave }) {
         {prescriptionNumbers.length > 0 && (
           <p>Prescription register entries {prescriptionNumbers.map((number) => `#${number}`).join(", ")}</p>
         )}
+        {printError && <p role="alert">{printError}</p>}
         <div className="button-row">
-          <button className="button" type="button" onClick={() => window.print()}>Print receipt</button>
+          <button className="button" type="button" onClick={printReceipt} disabled={printing}>Print receipt</button>
           <button className="button outline" type="button" onClick={onClose}>Close</button>
         </div>
       </div>

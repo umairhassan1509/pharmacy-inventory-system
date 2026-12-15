@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, operationKey } from "./api";
 import { productByBarcode } from "./barcodes";
 import { ErrorMessage, Field } from "./components/UI";
-import SaleBuyer, { SaleTax, priceForBuyer, priceTier, taxForAmount, useSaleTax } from "./SaleBuyer";
+import SaleBuyer, { SaleTax, priceForBuyer, priceTier, taxForAmount, selectedTaxRate, useSaleTax } from "./SaleBuyer";
 import PrescriptionFields, { readPrescription } from "./PrescriptionFields";
 
 function amount(value) {
@@ -36,7 +36,9 @@ export default function RecordForm({
   const pricing = quote ? priceForBuyer(quote, buyer) : null;
   const [taxStatus, setTaxStatus] = useState("not_checked");
   const saleTax = useSaleTax(type === "sale");
-  const taxRate = saleTax.rates?.[taxStatus] ?? null;
+  const [taxScheme, setTaxScheme] = useState("configured");
+  const [pendingSale, setPendingSale] = useState(null);
+  const taxRate = selectedTaxRate(saleTax, taxStatus, taxScheme);
   const missingTaxRate = taxStatus !== "not_checked" && taxRate == null;
   const [pricingRevision, setPricingRevision] = useState(0);
   const [saleQuantity, setSaleQuantity] = useState("");
@@ -45,8 +47,7 @@ export default function RecordForm({
     ? BigInt(pricing.unit_price_minor) * BigInt(saleQuantity)
     : null;
   const tax = subtotal === null ? null : taxForAmount(subtotal, taxRate);
-  const cannotSell = !pricing || missingTaxRate ||
-    (!priced && (buyer === "shopkeeper" || taxStatus !== "not_checked"));
+  const cannotSell = !priced || missingTaxRate;
   const [barcode, setBarcode] = useState("");
   const registered = type === "sale" && medicines.find(
     (item) => item.id === Number(medicine),
@@ -90,7 +91,7 @@ export default function RecordForm({
   }, [type, medicine, pricingRevision]);
   async function submit(e) {
     e.preventDefault();
-    if (type === "sale" && cannotSell) return;
+    if (busy || (type === "sale" && cannotSell && !pendingSale)) return;
     setBusy(true);
     setError("");
     const form = new FormData(e.currentTarget);
@@ -113,32 +114,47 @@ export default function RecordForm({
       values.prescription = readPrescription(form);
       for (const name of Object.keys(values.prescription)) delete values[name];
     }
-    if (type === "sale") {
-      delete values.medicine_id;
-      values.expected_pricing = pricing;
-      values.expected_tax_bps = taxRate;
-    }
+    const salePayload = type === "sale" ? pendingSale ?? {
+      request_key: key,
+      buyer_type: buyer,
+      tax_status: taxStatus,
+      expected_tax_bps: taxRate,
+      ...(taxScheme !== "configured" && { tax_scheme: taxScheme }),
+      items: [{
+        batch_id: values.batch_id,
+        quantity: values.quantity,
+        expected_pricing: pricing,
+        ...(registered && { prescription: values.prescription }),
+      }],
+    } : null;
     if (type === "user") values.active = values.active === "true";
     const paths = {
       medicine: `/medicines${record ? `/${record.id}` : ""}`,
       receive: "/receipts",
-      sale: "/sales",
+      sale: "/invoices",
       adjust: "/adjustments",
       user: `/users${record ? `/${record.id}` : ""}`,
       settings: "/settings",
     };
-    if (["receive", "sale", "adjust"].includes(type)) values.request_key = key;
+    if (["receive", "adjust"].includes(type)) values.request_key = key;
     try {
       const result = await api(paths[type], {
         method:
           (record && ["medicine", "user"].includes(type)) || type === "settings"
             ? "PUT"
             : "POST",
-        body: values,
+        body: salePayload ?? values,
+        ...(salePayload && { signal: AbortSignal.timeout(20000) }),
       });
       onSaved(result);
     } catch (e) {
-      setError(e.message);
+      if (salePayload && (!e.status || e.status >= 500)) {
+        setPendingSale(salePayload);
+        setError("Sale status is unknown. Retry the same sale to avoid recording it twice.");
+      } else {
+        setPendingSale(null);
+        setError(e.message);
+      }
     } finally {
       setBusy(false);
     }
@@ -352,8 +368,8 @@ export default function RecordForm({
             </p>
           )}
           <div className="form-grid">
-            <SaleBuyer buyer={buyer} onChange={setBuyer} />
-            <SaleTax status={taxStatus} onChange={setTaxStatus} rates={saleTax.rates} error={saleTax.error} />
+            <SaleBuyer buyer={buyer} onChange={(value) => { setBuyer(value); setTaxScheme("configured"); }} />
+            <SaleTax status={taxStatus} onChange={setTaxStatus} tax={saleTax} buyer={buyer} scheme={taxScheme} onScheme={setTaxScheme} />
           </div>
           {selectMedicine}
           <div className="fefo-hint">
@@ -558,8 +574,8 @@ export default function RecordForm({
         >
           Cancel
         </button>
-        <button className="button" disabled={busy || (type === "sale" && cannotSell)}>
-          {busy ? "Saving…" : "Save record"}
+        <button className="button" disabled={busy || (type === "sale" && cannotSell && !pendingSale)}>
+          {busy ? "Saving…" : pendingSale ? "Retry sale" : type === "sale" ? "Save & view receipt" : "Save record"}
         </button>
       </div>
     </form>

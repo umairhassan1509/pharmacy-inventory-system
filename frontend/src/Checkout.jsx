@@ -4,7 +4,7 @@ import { productByBarcode } from "./barcodes";
 import { ErrorMessage, Field, Table } from "./components/UI";
 import PrescriptionFields, { readPrescription } from "./PrescriptionFields";
 import SalesReceipt from "./SalesReceipt";
-import SaleBuyer, { buyerLabels, priceForBuyer, priceTier, SaleTax, taxForAmount, taxLabels, useSaleTax } from "./SaleBuyer";
+import SaleBuyer, { buyerLabels, priceForBuyer, priceTier, SaleTax, taxForAmount, taxLabels, selectedTaxRate, useSaleTax } from "./SaleBuyer";
 import { Printer } from "lucide-react";
 
 function label(product) {
@@ -21,12 +21,13 @@ function eligibleBatches(batches, productId) {
   );
 }
 
-export default function Checkout({ medicines, batches, onSaved, onSingleSale }) {
+export default function Checkout({ medicines, batches, onSaved, onSingleSale, onReceiptVisibility }) {
   const [cart, setCart] = useState([]);
   const [buyer, setBuyer] = useState("customer");
   const [taxStatus, setTaxStatus] = useState("not_checked");
   const saleTax = useSaleTax();
-  const taxRate = saleTax.rates?.[taxStatus] ?? null;
+  const [taxScheme, setTaxScheme] = useState("configured");
+  const taxRate = selectedTaxRate(saleTax, taxStatus, taxScheme);
   const [barcode, setBarcode] = useState("");
   const [productId, setProductId] = useState("");
   const [error, setError] = useState("");
@@ -34,7 +35,6 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(null);
   const [invoice, setInvoice] = useState(null);
-  const [printAfterSave, setPrintAfterSave] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyPage, setHistoryPage] = useState(1);
   const [historyQuery, setHistoryQuery] = useState("");
@@ -140,6 +140,7 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
       buyer_type: buyer,
       tax_status: taxStatus,
       expected_tax_bps: taxRate,
+      ...(taxScheme !== "configured" && { tax_scheme: taxScheme }),
       items: cart.map((row) => ({
         batch_id: row.batchId,
         quantity: Number(row.quantity),
@@ -149,12 +150,13 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
     };
     setBusy(true);
     try {
-      const result = await api("/invoices", { method: "POST", body: payload });
+      const result = await api("/invoices", { method: "POST", body: payload, signal: AbortSignal.timeout(20000) });
       setPending(null);
       setCart([]);
       setBuyer("customer");
       setTaxStatus("not_checked");
-      setPrintAfterSave(true);
+      setTaxScheme("configured");
+      onReceiptVisibility(true);
       setInvoice(result.invoice);
       setHistoryPage(1);
       setHistoryVersion((version) => version + 1);
@@ -177,13 +179,20 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
     setReceiptLoading(true);
     try {
       const result = await api(`/invoices/${number}`);
-      setPrintAfterSave(false);
+      onReceiptVisibility(true);
       setInvoice(result.invoice);
     } catch (error) {
       setHistoryError(error.message);
     } finally {
       setReceiptLoading(false);
     }
+  }
+
+  if (invoice) {
+    return <SalesReceipt invoice={invoice} onClose={() => {
+      setInvoice(null);
+      onReceiptVisibility(false);
+    }} />;
   }
 
   const subtotal = cart.reduce((sum, row) => {
@@ -210,8 +219,8 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
           <fieldset className="checkout-fields" disabled={locked}>
             <section className="panel checkout-panel">
               <div className="form-grid">
-                <SaleBuyer buyer={buyer} onChange={setBuyer} />
-                <SaleTax status={taxStatus} onChange={setTaxStatus} rates={saleTax.rates} error={saleTax.error} />
+                <SaleBuyer buyer={buyer} onChange={(value) => { setBuyer(value); setTaxScheme("configured"); }} />
+                <SaleTax status={taxStatus} onChange={setTaxStatus} tax={saleTax} buyer={buyer} scheme={taxScheme} onScheme={setTaxScheme} />
               </div>
               <div className="checkout-picker">
                 <label className="field">
@@ -314,7 +323,7 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
             <button className="button" type="submit"
               disabled={!cart.length || !!adds || busy || (!pending && (hasMissingPrice || missingTaxRate))}>
               <Printer size={16} aria-hidden="true" />
-              {busy ? "Saving…" : pending ? "Retry checkout" : "Save & print receipt"}
+              {busy ? "Saving…" : pending ? "Retry checkout" : "Save & view receipt"}
             </button>
             <button className="button outline" type="button" disabled={locked} onClick={() => scanner.current?.focus()}>Back to items</button>
             <button className="text-button" type="button" disabled={!!adds || locked} onClick={reloadPricing}>Reload pricing</button>
@@ -363,10 +372,6 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale }) 
           </div>}
         </section>
       )}
-      {invoice && <SalesReceipt invoice={invoice} printAfterSave={printAfterSave} onClose={() => {
-        setInvoice(null);
-        if (!historyOpen) requestAnimationFrame(() => scanner.current?.focus());
-      }} />}
     </>
   );
 }
