@@ -9,8 +9,8 @@ from sqlalchemy.orm import joinedload
 from .extensions import db
 from .models import Batch, Invoice, Medicine, Movement, PrescriptionSale, Sale, Settings
 from .pricing import (
-    buyer_price, display_amount, pricing_terms, sale_amounts, sale_tax_amounts,
-    tax_amount, tax_rate, tax_rates, tax_selection, validate_buyer,
+    FBR_SCHEMES, buyer_price, display_amount, fbr_tax_rate, pricing_terms, sale_amounts, sale_tax_amounts,
+    tax_amount, tax_rate, tax_rates, tax_scheme, tax_selection, validate_buyer,
 )
 from .security import roles_required
 from .validation import body, day, integer, request_key, text
@@ -22,12 +22,14 @@ TAX_KEYS = {"tax_status", "expected_tax_bps"}
 @sales.get("/sale-tax")
 @roles_required("pharmacist")
 def sale_tax():
-    return jsonify(rates=tax_rates(db.session.get(Settings, 1)))
+    return jsonify(rates=tax_rates(db.session.get(Settings, 1)), schemes=FBR_SCHEMES)
 
 
-def current_tax_rate(data, status):
+def current_tax_rate(data, status, scheme="configured"):
     if status == "not_checked":
         return None
+    if scheme != "configured":
+        return fbr_tax_rate(data, status, scheme)
     settings = db.session.scalar(db.select(Settings).where(Settings.id == 1).with_for_update(read=True))
     return tax_rate(data, status, settings)
 
@@ -305,12 +307,13 @@ def replay_invoice(invoice, digest):
 @roles_required("pharmacist")
 def checkout():
     data = body()
-    if set(data) - ({"request_key", "items", "buyer_type"} | TAX_KEYS):
+    if set(data) - ({"request_key", "items", "buyer_type", "tax_scheme"} | TAX_KEYS):
         abort(400, "Submit checkout items, buyer type, tax status, and request key.")
     key = request_key(data)
     buyer_type = data.get("buyer_type", "customer")
     validate_buyer(buyer_type)
     status = tax_selection(data)
+    scheme = tax_scheme(data, buyer_type, status)
     items = data.get("items")
     if not isinstance(items, list) or not 1 <= len(items) <= 100:
         abort(400, "A bill must have between 1 and 100 batch lines.")
@@ -332,6 +335,8 @@ def checkout():
     snapshot = {"items": items, "buyer_type": buyer_type}
     if "tax_status" in data:
         snapshot.update(tax_status=status, expected_tax_bps=data.get("expected_tax_bps"))
+    if "tax_scheme" in data:
+        snapshot["tax_scheme"] = scheme
     digest = sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
     # Receipts created before buyer selection used only the items in the retry digest.
 
@@ -344,7 +349,7 @@ def checkout():
     if prior:
         return replay(prior)
 
-    tax_bps = current_tax_rate(data, status)
+    tax_bps = current_tax_rate(data, status, scheme)
     invoice = Invoice(user_id=g.user.id, request_key=key, request_digest=digest, receipt={})
     db.session.add(invoice)
     try:
@@ -394,6 +399,8 @@ def checkout():
         "discount_pkr": "0.00",
         "total_pkr": display_amount(total + tax),
     }
+    if scheme != "configured":
+        invoice.receipt["tax_scheme"] = scheme
     invoice.product_search = "\n".join(
         " ".join(str(item.get(key) or "") for key in ("brand", "name", "strength")).strip()
         for item in invoice.receipt["items"]

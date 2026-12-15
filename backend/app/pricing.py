@@ -6,6 +6,32 @@ from flask import abort
 BUYER_PRICE_FIELDS = {"customer": "unit_price_minor", "shopkeeper": "wholesale_price_minor"}
 TAX_FIELDS = {"filer": "filer_tax_bps", "non_filer": "non_filer_tax_bps"}
 
+# FBR withholding income tax rate card, Tax Year 2027, p. 17.
+# These are transaction classifications, not product or retail-customer defaults.
+FBR_SCHEMES = {
+    "236h": {"label": "236H · Sale to a retailer", "rates": {"filer": 50, "non_filer": 250}},
+    "236g": {"label": "236G · Sale to a distributor, dealer or wholesaler (non-fertilizer)",
+             "rates": {"filer": 10, "non_filer": 200}},
+}
+
+
+def tax_scheme(data, buyer_type, status):
+    scheme = data.get("tax_scheme", "configured")
+    if scheme == "configured":
+        return scheme
+    if not isinstance(scheme, str) or scheme not in FBR_SCHEMES:
+        abort(400, "Choose a supported income tax classification.")
+    if buyer_type != "shopkeeper" or status == "not_checked":
+        abort(400, "FBR business-sale rates require a shopkeeper sale and a verified ATL status.")
+    return scheme
+
+
+def fbr_tax_rate(data, status, scheme):
+    rate = FBR_SCHEMES[scheme]["rates"][status]
+    if data["expected_tax_bps"] != rate:
+        abort(409, "The tax rate changed. Reload pricing before recording the sale.")
+    return rate
+
 
 def validate_buyer(buyer_type):
     if not isinstance(buyer_type, str) or buyer_type not in BUYER_PRICE_FIELDS:

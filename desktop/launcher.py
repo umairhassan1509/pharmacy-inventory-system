@@ -26,6 +26,7 @@ from app.cli import create_administrator
 from app.demo_inventory import seed_demo_inventory
 from app.extensions import db
 from app.models import Batch, Invoice, Medicine, Settings, User
+from actions import DesktopActions
 from database import LocalDatabase
 from expiry_alerts import schedule_expiry_check, show_expiry_notice
 
@@ -134,10 +135,12 @@ def open_window(app, home):
         title = "Pharmacy Inventory" if app.config["DEMO_INVENTORY"] else {
             "Recovery": "Recovered backup",
         }.get(home.name, "")
+        actions = DesktopActions()
         window = webview.create_window(
             title, f"http://127.0.0.1:{server.effective_port}",
-            width=1200, height=800, min_size=(550, 480),
+            width=1200, height=800, min_size=(550, 480), js_api=actions,
         )
+        actions._attach(window)
         window.events.before_show += hide_title_bar_icon
         webview.start(gui="edgechromium", private_mode=False, storage_path=str(home / "webview"))
     finally:

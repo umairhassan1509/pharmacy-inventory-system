@@ -789,3 +789,37 @@ def test_medicines_open_as_one_paginated_list(client):
     assert client.get("/api/medicine-list?stock=in&mode=generic&q=PARACETAMOL").json["medicines"][0]["medicine_id"] == product_id
     assert client.get("/api/medicine-list?stock=in&mode=condition&q=fever").json["medicines"][0]["medicine_id"] == product_id
     assert client.get("/api/medicine-list?stock=out").json["total"] == 0
+
+
+@pytest.mark.parametrize(("scheme", "status", "bps", "tax"), [
+    ("236h", "filer", 50, "0.50"),
+    ("236h", "non_filer", 250, "2.50"),
+    ("236g", "filer", 10, "0.10"),
+    ("236g", "non_filer", 200, "2.00"),
+])
+def test_fbr_business_sale_saves_printable_invoice(client, scheme, status, bps, tax):
+    headers = login(client)
+    product = lookup_product(
+        client, headers, "Business-sale test medicine", unit_price="120.00", wholesale_price="100.00"
+    )
+    batch = receipt(client, headers, product, quantity=2).json["id"]
+    quote = client.get(f"/api/fefo/{product}").json["buyer_pricing"]["shopkeeper"]
+    tables = client.get("/api/sale-tax").json
+    assert tables["schemes"][scheme]["rates"][status] == bps
+    values = {
+        "request_key": str(uuid4()),
+        "buyer_type": "shopkeeper",
+        "tax_status": status,
+        "tax_scheme": scheme,
+        "expected_tax_bps": bps,
+        "items": [{"batch_id": batch, "quantity": 1, "expected_pricing": quote}],
+    }
+    assert client.post("/api/invoices", headers=headers, json={**values, "buyer_type": "customer"}).status_code == 400
+    assert client.post("/api/invoices", headers=headers, json={**values, "expected_tax_bps": bps + 1}).status_code == 409
+    result = client.post("/api/invoices", headers=headers, json=values)
+    assert result.status_code == 201
+    invoice = result.json["invoice"]
+    assert invoice["tax_scheme"] == scheme and invoice["tax_pkr"] == tax
+    assert client.get(f'/api/invoices/{invoice["number"]}').json["invoice"] == invoice
+    assert client.post("/api/invoices", headers=headers, json=values).json["replayed"]
+    assert client.get(f"/api/fefo/{product}").json["batch"]["quantity"] == 1
