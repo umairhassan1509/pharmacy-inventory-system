@@ -9,6 +9,10 @@ function amount(value) {
   return `${value / 100n}.${String(value % 100n).padStart(2, "0")}`;
 }
 
+export function validAdjustmentQuantity(quantity, available) {
+  return Number.isInteger(quantity) && quantity < 0 && quantity >= -available;
+}
+
 export default function RecordForm({
   type,
   record,
@@ -105,6 +109,11 @@ export default function RecordForm({
       "reorder_days",
     ])
       if (key in values) values[key] = Number(values[key]);
+    if (type === "adjust" && !validAdjustmentQuantity(values.quantity, record.quantity)) {
+      setError("Enter a negative whole number within the batch quantity. Use Receive stock to add units.");
+      setBusy(false);
+      return;
+    }
     if ("conditions" in values) {
       values.conditions = values.conditions.split(/\r?\n/).map((name) => name.trim()).filter(Boolean);
     }
@@ -448,17 +457,20 @@ export default function RecordForm({
         <>
           <p className="form-help">
             {record.medicine} · {record.number} · {record.quantity} units
-            available
+            in batch
           </p>
           <input type="hidden" name="batch_id" value={record.id} />
           <Field
-            label="Quantity change (+ receive / − remove)"
+            label="Quantity change (negative to remove)"
             name="quantity"
             type="number"
             min={-record.quantity}
-            max="100000000"
+            max="-1"
+            step="1"
+            disabled={record.quantity <= 0}
             required
           />
+          <p className="form-help">Use Receive stock to add units to a batch.</p>
           <Field label="Reason">
             <textarea name="reason" maxLength={255} required rows="3" />
           </Field>
@@ -574,7 +586,7 @@ export default function RecordForm({
         >
           Cancel
         </button>
-        <button className="button" disabled={busy || (type === "sale" && cannotSell && !pendingSale)}>
+        <button className="button" disabled={busy || (type === "sale" && cannotSell && !pendingSale) || (type === "adjust" && record.quantity <= 0)}>
           {busy ? "Saving…" : pendingSale ? "Retry sale" : type === "sale" ? "Save & view receipt" : "Save record"}
         </button>
       </div>
