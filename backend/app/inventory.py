@@ -338,8 +338,8 @@ def adjust():
     batch_id = integer(data, "batch_id", 1)
     quantity = integer(data, "quantity", -100000000)
     reason = text(data, "reason", 255)
-    if quantity == 0:
-        abort(400, "Adjustment must change stock.")
+    if quantity >= 0:
+        abort(400, "Adjustments only remove stock. Use Receive stock to add units.")
     prior = db.session.scalar(db.select(Movement).where(Movement.request_key == key))
     if prior:
         if (
