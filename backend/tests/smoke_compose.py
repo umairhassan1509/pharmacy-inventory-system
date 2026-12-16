@@ -59,6 +59,12 @@ receipt = {'medicine_id': medicine, 'number': 'CI-1', 'quantity': 20,
            'expiry_date': (date.today() + timedelta(days=30)).isoformat(), 'request_key': str(uuid4())}
 batch = request('/api/receipts', 'POST', receipt, 201)['id']
 assert request('/api/receipts', 'POST', receipt)['replayed']
+adjustment = {'batch_id': batch, 'quantity': 500, 'reason': 'CI adjustment',
+              'request_key': str(uuid4())}
+request('/api/adjustments', 'POST', adjustment, 400)
+request('/api/adjustments', 'POST', {**adjustment, 'quantity': 0}, 400)
+request('/api/adjustments', 'POST', {**adjustment, 'quantity': -21}, 409)
+assert next(row for row in request('/api/batches')['batches'] if row['id'] == batch)['quantity'] == 20
 assert request(f'/api/fefo/{medicine}')['batch']['id'] == batch
 sale = {'batch_id': batch, 'quantity': 15, 'request_key': str(uuid4())}
 request('/api/sales', 'POST', sale, 201)

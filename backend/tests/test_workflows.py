@@ -238,6 +238,51 @@ def test_receiving_only_adds_usable_stock(client):
     assert client.get("/api/dashboard?summary=1").json["usable_units"] == 30
 
 
+@pytest.mark.parametrize("expired", [False, True])
+def test_adjustments_can_only_deduct_existing_stock(app, client, expired):
+    headers = login(client, "inventory")
+    med = medicine(client, headers)
+    batch = (
+        expired_batch(app, client, headers, med, quantity=20)
+        if expired else receipt(client, headers, med, quantity=20).json["id"]
+    )
+
+    def adjust(quantity, reason="Damaged", key=None):
+        return client.post("/api/adjustments", headers=headers, json={
+            "batch_id": batch, "quantity": quantity, "reason": reason,
+            "request_key": key or str(uuid4()),
+        })
+
+    def assert_stock(quantity, adjustments):
+        with app.app_context():
+            assert db.session.get(Batch, batch).quantity == quantity
+            events = db.session.scalars(db.select(Movement).where(
+                Movement.batch_id == batch, Movement.kind == "adjusted",
+            ).order_by(Movement.id)).all()
+            assert [event.quantity for event in events] == adjustments
+            assert all(event.reason == "Damaged" for event in events)
+
+    for invalid, status in [(1, 400), (500, 400), (100000000, 400),
+                            (0, 400), (-21, 409), (-1.5, 400)]:
+        assert adjust(invalid).status_code == status
+        assert_stock(20, [])
+    assert adjust(-1, reason="").status_code == 400
+    assert_stock(20, [])
+    key = str(uuid4())
+    assert adjust(-5, key=key).status_code == 201
+    assert adjust(-5, key=key).json["replayed"]
+    assert_stock(15, [-5])
+    assert adjust(-16).status_code == 409
+    assert adjust(-15).status_code == 201
+    assert_stock(0, [-5, -15])
+    assert adjust(-1).status_code == 409
+    assert adjust(1).status_code == 400
+    assert_stock(0, [-5, -15])
+    if not expired:
+        assert receipt(client, headers, med, quantity=4).status_code == 201
+        assert_stock(4, [-5, -15])
+
+
 def test_receipt_identity_retries_and_adjustment(client):
     h = login(client)
     med = medicine(client, h)
