@@ -44,6 +44,12 @@ def create_app(test_config=None):
     @app.get("/api/health")
     def health():
         db.session.execute(db.text("SELECT 1"))
+        try:
+            if app.config.get("RATELIMIT_ENABLED", True) and not limiter.storage.check():
+                return jsonify(status="unavailable", dependency="rate limiter"), 503
+        except Exception:
+            app.logger.exception("Rate limiter storage unavailable")
+            return jsonify(status="unavailable", dependency="rate limiter"), 503
         return jsonify(status="ok")
 
     @app.errorhandler(HTTPException)

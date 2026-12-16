@@ -1,3 +1,4 @@
+import { saleUnits, pharmacyDate, invoiceSizeValid } from "./quantities";
 import { useEffect, useState } from "react";
 import { api, operationKey } from "./api";
 import { productByBarcode } from "./barcodes";
@@ -27,6 +28,7 @@ export default function RecordForm({
   prescriptionOnly = false,
   onSaved,
   onClose,
+  onLockChange,
 }) {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -37,35 +39,45 @@ export default function RecordForm({
   const [suggestion, setSuggestion] = useState(null);
   const [quote, setQuote] = useState(null);
   const [buyer, setBuyer] = useState("customer");
-  const pricing = quote ? priceForBuyer(quote, buyer) : null;
+
   const [taxStatus, setTaxStatus] = useState("not_checked");
   const saleTax = useSaleTax(type === "sale");
   const [taxScheme, setTaxScheme] = useState("configured");
   const [pendingSale, setPendingSale] = useState(null);
-  const taxRate = selectedTaxRate(saleTax, taxStatus, taxScheme);
+  const pricing = pendingSale?.items[0].expected_pricing ?? (quote ? priceForBuyer(quote, buyer) : null);
+  const taxRate = pendingSale ? pendingSale.expected_tax_bps : selectedTaxRate(saleTax, taxStatus, taxScheme);
   const missingTaxRate = taxStatus !== "not_checked" && taxRate == null;
   const [pricingRevision, setPricingRevision] = useState(0);
   const [saleQuantity, setSaleQuantity] = useState("");
   const priced = pricing?.unit_price_minor != null;
-  const subtotal = priced && /^[0-9]{1,9}$/.test(saleQuantity)
+  const subtotal = priced && saleUnits(saleQuantity) !== null
     ? BigInt(pricing.unit_price_minor) * BigInt(saleQuantity)
     : null;
   const tax = subtotal === null ? null : taxForAmount(subtotal, taxRate);
-  const cannotSell = !priced || missingTaxRate;
+  const selectedBatch = quote?.batches?.find((b) => b.id === Number(batch));
+  const cannotSell = !medicine || !priced || missingTaxRate || !selectedBatch || saleUnits(saleQuantity) === null || saleUnits(saleQuantity) > selectedBatch.quantity;
+  useEffect(() => {
+    onLockChange?.(busy || !!pendingSale);
+    return () => onLockChange?.(false);
+  }, [busy, pendingSale, onLockChange]);
   const [barcode, setBarcode] = useState("");
   const registered = type === "sale" && medicines.find(
     (item) => item.id === Number(medicine),
   )?.prescription_register;
   function selectProduct(id) {
+    setError("");
+    setBarcode("");
     if (id === medicine) return;
     setSuggestion(null);
     setQuote(null);
     setBatch("");
+    setSaleQuantity("");
     setMedicine(id);
   }
   function findBarcode() {
     const product = productByBarcode(medicines, barcode);
     if (!product) {
+      selectProduct("");
       setError("Barcode is not registered. Add it to the product in Medicines first.");
       return;
     }
@@ -73,10 +85,10 @@ export default function RecordForm({
     selectProduct(String(product.id));
     setBarcode("");
   }
-  const [key] = useState(operationKey);
+  const [key, setKey] = useState(operationKey);
   const [role, setRole] = useState(record?.role || "inventory");
   useEffect(() => {
-    if (type !== "sale" || !medicine) return;
+    if (type !== "sale" || !medicine || pendingSale) return;
     let cancelled = false;
     api(`/fefo/${medicine}`)
       .then((result) => {
@@ -92,10 +104,10 @@ export default function RecordForm({
     return () => {
       cancelled = true;
     };
-  }, [type, medicine, pricingRevision]);
+  }, [type, medicine, pricingRevision, batches, pendingSale]);
   async function submit(e) {
     e.preventDefault();
-    if (busy || (type === "sale" && cannotSell && !pendingSale)) return;
+    if (busy || (type === "receive" && !medicine) || (type === "sale" && cannotSell && !pendingSale)) return;
     setBusy(true);
     setError("");
     const form = new FormData(e.currentTarget);
@@ -117,6 +129,7 @@ export default function RecordForm({
     if ("conditions" in values) {
       values.conditions = values.conditions.split(/\r?\n/).map((name) => name.trim()).filter(Boolean);
     }
+    if (type === "medicine" && "identity_correction" in values) values.identity_correction = values.identity_correction === "on";
     if (type === "medicine" && canEditLookup)
       values.prescription_register = values.prescription_register === "on";
     if (registered) {
@@ -136,6 +149,11 @@ export default function RecordForm({
         ...(registered && { prescription: values.prescription }),
       }],
     } : null;
+    if (salePayload && !invoiceSizeValid(salePayload)) {
+      setError("Receipt exceeds the request size limit. Shorten the prescription details.");
+      setBusy(false);
+      return;
+    }
     if (type === "user") values.active = values.active === "true";
     const paths = {
       medicine: `/medicines${record ? `/${record.id}` : ""}`,
@@ -162,6 +180,7 @@ export default function RecordForm({
         setError("Sale status is unknown. Retry the same sale to avoid recording it twice.");
       } else {
         setPendingSale(null);
+        if (salePayload) { setKey(operationKey()); setPricingRevision((r) => r + 1); }
         setError(e.message);
       }
     } finally {
@@ -207,8 +226,11 @@ export default function RecordForm({
   );
   return (
     <form className={type === "receive" ? "record-form receiving-form" : "record-form"} onSubmit={submit}>
+      <fieldset className="record-fields" disabled={busy || !!pendingSale}>
       {type === "medicine" && (
         <>
+          {referenceProduct?.reference_key && <input type="hidden" name="reference_key" value={referenceProduct.reference_key} />}
+          {record && <label className="check-label"><input type="checkbox" name="identity_correction" /> Confirm any identity changes are label corrections only, not a different formulation or pack.</label>}
           {referenceProduct && <p className="form-help">
             DRAP {referenceProduct.registration} · {referenceProduct.holder}. Enter the strength, pack and barcode from the product label.
           </p>}
@@ -340,13 +362,13 @@ export default function RecordForm({
               </select>
             </Field>
           </div>
-          <div className="receiving-batch">
+          <div className="receiving-batch" key={medicine}>
             <Field label="Batch number" name="number" maxLength={80} required />
             <Field
               label="Purchase date"
               name="purchase_date"
               type="date"
-              defaultValue={new Date().toLocaleDateString("en-CA")}
+              defaultValue={pharmacyDate()}
               required
             />
             <Field label="Manufacturing date (MFG)" name="manufacturing_date" type="date" />
@@ -396,7 +418,7 @@ export default function RecordForm({
               <option value="" disabled>
                 Select batch
               </option>
-              {batches
+              {(quote?.batches || [])
                 .filter(
                   (b) =>
                     b.medicine_id === Number(medicine) &&
@@ -413,9 +435,9 @@ export default function RecordForm({
           <Field
             label="Quantity sold"
             name="quantity"
-            type="number"
-            min="1"
-            max={batches.find((b) => b.id === Number(batch))?.quantity || 1}
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]+"
             value={saleQuantity}
             onChange={(event) => setSaleQuantity(event.target.value)}
             required
@@ -456,7 +478,7 @@ export default function RecordForm({
       {type === "adjust" && (
         <>
           <p className="form-help">
-            {record.medicine} · {record.number} · {record.quantity} units
+            {[record.brand, record.medicine, record.strength].filter(Boolean).join(" · ")} (#{record.medicine_id}) · {record.number} · {record.quantity} units
             in batch
           </p>
           <input type="hidden" name="batch_id" value={record.id} />
@@ -573,6 +595,7 @@ export default function RecordForm({
           </p>
         </>
       )}
+      </fieldset>
       <ErrorMessage error={error} />
       <div className="modal-actions">
         {type === "receive" && (
@@ -582,11 +605,11 @@ export default function RecordForm({
           type="button"
           className="button outline"
           onClick={onClose}
-          disabled={busy}
+          disabled={busy || !!pendingSale}
         >
           Cancel
         </button>
-        <button className="button" disabled={busy || (type === "sale" && cannotSell && !pendingSale) || (type === "adjust" && record.quantity <= 0)}>
+        <button className="button" disabled={busy || (type === "receive" && !medicine) || (type === "sale" && cannotSell && !pendingSale) || (type === "adjust" && record.quantity <= 0)}>
           {busy ? "Saving…" : pendingSale ? "Retry sale" : type === "sale" ? "Save & view receipt" : "Save record"}
         </button>
       </div>

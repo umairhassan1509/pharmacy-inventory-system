@@ -7,6 +7,7 @@ from random import Random
 from flask import current_app
 
 from .extensions import db
+from .calendar import pharmacy_today
 from .models import Batch, Medicine, Movement, Settings, User
 from .registry import CONDITIONS_BY_REGISTRATION, indexed_listings, listing_identity_counts
 
@@ -35,7 +36,7 @@ def seed_demo_inventory():
 
         counts = listing_identity_counts()
         eligible = {}
-        for row, name, generic, identity in indexed_listings():
+        for row, name, generic, identity, _ in indexed_listings():
             registration = row["registration"]
             if name and registration and len(row["name"]) <= 120 and len(row["composition"]) <= 160:
                 strength = f"DRAP #{registration}" if counts[identity] > 1 else "See pack label"
@@ -43,7 +44,7 @@ def seed_demo_inventory():
         featured = [product for product in eligible.values() if product[0]["registration"] in CONDITIONS_BY_REGISTRATION]
         remaining = [product for product in eligible.values() if product[0]["registration"] not in CONDITIONS_BY_REGISTRATION]
         products = featured + Random(0).sample(remaining, DEMO_MEDICINE_COUNT - len(featured))
-        today = date.today()
+        today = pharmacy_today()
         for group in batched(enumerate(products, start=1), 500):
             medicines = [
                 Medicine(
@@ -79,6 +80,7 @@ def seed_demo_inventory():
                     "batch_id": batch.id, "user_id": admin, "kind": "received",
                     "quantity": batch.quantity, "reason": "Demo opening stock",
                     "request_key": f"{OPENING_PREFIX}{index}",
+                    "product_snapshot": dict(medicine_id=med.id, medicine=med.name, brand=med.brand, strength=med.strength, batch=batch.number),
                 }
-                for (index, _), batch in zip(group, batches, strict=True)
+                for (index, _), batch, med in zip(group, batches, medicines, strict=True)
             ])

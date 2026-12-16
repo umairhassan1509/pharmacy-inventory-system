@@ -35,6 +35,7 @@ class Medicine(db.Model):
     wholesale_price_minor = db.Column(db.Integer)
     family = db.Column(db.String(120))
     brand = db.Column(db.String(120))
+    reference_key = db.Column(db.String(64), unique=True)
     barcode = db.Column(db.String(64), index=True, unique=True)
     prescription_register = db.Column(
         db.Boolean, nullable=False, default=False, server_default=db.false()
@@ -86,6 +87,8 @@ class Sale(db.Model):
         db.DateTime(timezone=True), nullable=False, default=now, index=True
     )
     request_key = db.Column(db.String(64), unique=True, nullable=False)
+    request_digest = db.Column(db.String(64))
+    product_snapshot = db.Column(db.JSON(none_as_null=True))
     unit_price_minor = db.Column(db.Integer)
     discount_bps = db.Column(db.Integer)
     buyer_type = db.Column(db.String(16))
@@ -120,6 +123,8 @@ class Movement(db.Model):
     tax_category = db.Column(db.String(24))
     reason = db.Column(db.String(255), nullable=False, default="")
     request_key = db.Column(db.String(64), unique=True, nullable=False)
+    request_digest = db.Column(db.String(64))
+    product_snapshot = db.Column(db.JSON(none_as_null=True))
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=now)
     batch = db.relationship(Batch)
     user = db.relationship(User)

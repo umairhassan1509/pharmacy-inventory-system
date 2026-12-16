@@ -9,6 +9,7 @@ from pathlib import Path
 from flask import Blueprint, abort, g, jsonify, request
 
 from .extensions import db
+from .audit_identity import digest
 from .security import roles_required
 from .services import lookup_key, medicine_stock, product_key
 
@@ -83,12 +84,17 @@ def indexed_listings():
          listing_identity(row["name"], row["composition"]))
         for row, _ in registration_records()
     )
-    return tuple(sorted(rows, key=lambda row: row[1]))
+    return tuple(sorted(((row, name, generic, identity, digest(row)) for row, name, generic, identity in rows), key=lambda row: row[1]))
+
+
+@lru_cache(maxsize=1)
+def reference_keys():
+    return {digest(row): row for row, _ in registration_records()}
 
 
 @lru_cache(maxsize=1)
 def listing_identity_counts():
-    return Counter(identity for _, _, _, identity in indexed_listings() if identity)
+    return Counter(identity for _, _, _, identity, _ in indexed_listings() if identity)
 
 
 def term_match(query, value):
@@ -127,6 +133,7 @@ def medicine_list():
 
     local = list(db.session.execute(medicine_stock()))
     represented = set()
+    imported_keys = {medicine.reference_key for medicine, _ in local if medicine.reference_key}
     matches = []
     for medicine, units in local:
         identity = listing_identity(medicine.name, medicine.generic_name)
@@ -157,8 +164,8 @@ def medicine_list():
 
     references = []
     if stock in ("", "unrecorded"):
-        for row, name, generic, identity in indexed_listings():
-            if identity in represented:
+        for row, name, generic, identity, source_key in indexed_listings():
+            if identity in represented or source_key in imported_keys:
                 continue
             if query and mode == "condition":
                 if query not in CONDITIONS_BY_REGISTRATION.get(row["registration"], ()):
@@ -181,6 +188,6 @@ def medicine_list():
         "name": row["name"],
         "generic_name": row["composition"],
         "usable_units": 0,
-        "reference": row,
+        "reference": {**row, "reference_key": digest(row)},
     } for row in references[reference_start:reference_start + page_size - len(result)])
     return jsonify(medicines=result, page=page, pages=pages, page_size=page_size, total=total)

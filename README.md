@@ -179,3 +179,11 @@ Select **Add stock** on a reference listing and verify the product’s strength,
 To build from source on Windows x64 with Python 3.12, Node.js 22, Inno Setup 6, and internet access, run ./desktop/build.ps1 in PowerShell. The installer is written to desktop/release/PharmacyInventorySetup.exe. Internet access is used to assemble the installer on the build machine. The installer carries the files needed on the pharmacy PC.
 
 For a demonstration, open **Pharmacy Inventory Demo** from the installer’s final screen, the desktop, or the Windows Start menu. On the first launch, create a demo administrator. The app adds 25,000 medicine product records from the bundled catalog and gives each one an unexpired opening batch. Quantities, dates and prices are simulated. The demo uses a fresh profile. The earlier profiles are available with `PharmacyInventory.exe --demo-10000` or `PharmacyInventory.exe --legacy-demo`. The **Pharmacy Inventory** shortcut opens the live pharmacy database, which has a separate login.
+
+### Audit integrity rules
+
+- The pharmacy business calendar is Pakistan time (UTC+05:00), independent of the machine clock timezone. Sales report date filters and expiry eligibility use this calendar.
+- Product labels and variant IDs are captured on new sales and stock movements. Historical rows without a saved transaction-time identity are explicitly marked as legacy/current label; they are not reconstructed from guesses. Existing stocked products require an explicit label-correction confirmation for identity edits. A different physical product or pack must be created as a new variant.
+- Reference imports retain a stable catalog listing key; the same listing cannot be imported twice. Add a distinct variant intentionally for another pack.
+- Sale quantities accept digits only, between 1 and 100,000,000, with leading zeros allowed. Receipt checkout is limited to 100 lines and 65,536 UTF-8 bytes, whichever is reached first.
+- New receipt and direct-sale request keys are tied to their original payload; changed material details conflict rather than silently replay. Legacy keys without a stored digest can only be checked against available persisted data.

@@ -1,7 +1,7 @@
-from datetime import date, datetime, timedelta, timezone
-from math import ceil
+from datetime import datetime, timedelta, timezone
 from flask import g
 from sqlalchemy import func
+from .calendar import pharmacy_today
 from .extensions import db
 from .models import Batch, Medicine, Sale, Settings
 from .pricing import display_amount
@@ -14,7 +14,7 @@ def settings():
 
 
 def expiry_status(batch):
-    remaining = (batch.expiry_date - date.today()).days
+    remaining = (batch.expiry_date - pharmacy_today()).days
     if remaining < 0:
         return "expired"
     return "near_expiry" if remaining <= settings().near_expiry_days else "normal"
@@ -39,7 +39,7 @@ def batch_dict(batch):
 def medicine_stock():
     usable = (
         db.select(Batch.medicine_id, func.sum(Batch.quantity).label("usable"))
-        .where(Batch.expiry_date >= date.today(), Batch.archived.is_(False))
+        .where(Batch.expiry_date >= pharmacy_today(), Batch.archived.is_(False))
         .group_by(Batch.medicine_id)
         .subquery()
     )
@@ -83,13 +83,14 @@ def medicine_rows(query="", *, include_lookup=False, include_family=False):
         stmt.order_by(Medicine.name)
     ):
         target = max(
-            med.minimum_stock * 2, ceil(sold_quantity / 30 * settings().reorder_days)
+            med.minimum_stock * 2, (int(sold_quantity) * settings().reorder_days + 29) // 30
         )
         rows.append(
             dict(
                 id=med.id,
                 name=med.name,
                 category=med.category,
+                brand=med.brand,
                 strength=med.strength,
                 minimum_stock=med.minimum_stock,
                 usable_stock=int(quantity),
