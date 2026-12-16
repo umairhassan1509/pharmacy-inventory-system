@@ -11,7 +11,7 @@ A React, Flask, MySQL and Docker application based on the semester project propo
 - Batch-wise stock receiving with matching batch identity and dates.
 - Sales with FEFO recommendations, expiry checks, atomic stock deductions and buyer-based pricing.
 - Near-expiry/expired alerts, usable-stock warnings and reorder suggestions.
-- Authorized stock adjustments with reasons and staff-attributed movement history.
+- Authorized deduction-only stock adjustments with reasons and staff-attributed movement history. Use Receive stock to add quantities to a batch.
 - Stock, expiry and date-filtered sales reports with CSV export.
 - Configurable expiry and reorder windows.
 - Responsive workspace with a dedicated staff sign-in homepage.

@@ -534,6 +534,7 @@ export default function App() {
                       <td>
                         <button
                           className="text-button"
+                          disabled={b.quantity <= 0}
                           onClick={() =>
                             setModal({ type: "adjust", record: b })
                           }

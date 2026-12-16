@@ -11,7 +11,7 @@ try {
   const { default: Auth } = await server.ssrLoadModule("/src/Auth.jsx");
   const { default: Dashboard } =
     await server.ssrLoadModule("/src/Dashboard.jsx");
-  const { default: Form } = await server.ssrLoadModule("/src/Forms.jsx");
+  const { default: Form, validAdjustmentQuantity } = await server.ssrLoadModule("/src/Forms.jsx");
   assert.match(
     renderToString(React.createElement(App)),
     /Opening Pharmacy Inventory/,
@@ -52,8 +52,25 @@ try {
     ),
     /Medicine name/,
   );
+  for (const [quantity, available, valid] of [
+    [-1, 20, true], [-20, 20, true], [-21, 20, false],
+    [0, 20, false], [1, 20, false], [500, 20, false],
+    [-1.5, 20, false], [-1, 0, false], [NaN, 20, false],
+  ]) {
+    assert.equal(validAdjustmentQuantity(quantity, available), valid);
+  }
+  const adjustment = (quantity) => renderToString(React.createElement(Form, {
+    type: "adjust",
+    record: { id: 1, medicine: "Paracetamol", number: "A", quantity },
+    medicines: [],
+    batches: [],
+  }));
+  assert.match(adjustment(20), /min="-20" max="-1" step="1"/);
+  assert.match(adjustment(20), /Use Receive stock to add units/);
+  assert.match(adjustment(0), /<input(?=[^>]*name="quantity")(?=[^>]*disabled="")[^>]*>/);
+  assert.match(adjustment(0), /<button class="button" disabled="">Save record/);
   console.log(
-    "Application, landing, dashboard and medicine form render successfully.",
+    "Application, landing, dashboard, medicine form and deduction-only adjustment render successfully.",
   );
 } finally {
   await server.close();
