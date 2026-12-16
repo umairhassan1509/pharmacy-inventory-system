@@ -1,8 +1,9 @@
-from datetime import date
 import re
 from flask import Blueprint, abort, g, jsonify, request
 from sqlalchemy import update
 from sqlalchemy.orm import joinedload
+from .calendar import pharmacy_today
+from .audit_identity import digest, product_snapshot
 from .extensions import db
 from .models import Batch, Medicine, Movement
 from .pricing import BUYER_PRICE_FIELDS, buyer_price, hundredths, pricing_terms
@@ -138,7 +139,18 @@ def save_medicine(medicine_id=None):
     identity_changed = medicine_id is not None and (
         lookup_key(name), lookup_key(strength)
     ) != (lookup_key(med.name), lookup_key(med.strength))
+    # Existing stock must not be reclassified accidentally by an ordinary edit.
+    changed_variant = identity_changed or (medicine_id is not None and (
+        (isinstance(data.get("brand"), str) and lookup_key(data["brand"]) != lookup_key(med.brand)) or
+        any(isinstance(data.get(field), str) and lookup_key(data[field]) != lookup_key(getattr(med, field))
+            for field in CATALOG_FIELDS)
+    ))
     update_lookup_fields(med, data, identity_changed)
+    if changed_variant and db.session.scalar(db.select(Batch.id).where(
+        Batch.medicine_id == medicine_id, Batch.archived.is_(False), Batch.quantity > 0
+    ).limit(1)) and data.get("identity_correction") is not True:
+        abort(409, "Existing stock has a different identity. Confirm a label correction, or create a distinct product variant.")
+
     for key, field, label in (
         ("unit_price", "unit_price_minor", "Sale Price 1"),
         ("wholesale_price", "wholesale_price_minor", "Sale Price 2"),
@@ -178,6 +190,14 @@ def save_medicine(medicine_id=None):
         ):
             abort(409, "That barcode is already assigned to another product.")
         med.barcode = barcode or None
+    if not medicine_id and data.get("reference_key"):
+        from .registry import reference_keys
+        reference_key = data["reference_key"]
+        if not isinstance(reference_key, str) or reference_key not in reference_keys():
+            abort(400, "Invalid catalog reference.")
+        if db.session.scalar(db.select(Medicine.id).where(Medicine.reference_key == reference_key)):
+            abort(409, "This catalog listing is already imported. Open the existing medicine or add a distinct variant.")
+        med.reference_key = reference_key
     med.name = name
     med.category = text(data, "category", 80)
     med.strength = strength
@@ -206,10 +226,14 @@ def batches():
     result = [batch_dict(b) for b in db.session.scalars(stmt)]
     status = request.args.get("status")
     stock = request.args.get("stock")
+    if status not in (None, "", "normal", "near_expiry", "expired") or stock not in (None, "", "available", "empty", "usable"):
+        abort(400, "Unknown batch filter.")
     if status:
         result = [b for b in result if b["status"] == status]
     if stock == "available":
         result = [b for b in result if b["quantity"] > 0]
+    if stock == "usable":
+        result = [b for b in result if b["quantity"] > 0 and b["status"] != "expired"]
     if stock == "empty":
         result = [b for b in result if b["quantity"] == 0]
     return jsonify(batches=result)
@@ -221,19 +245,19 @@ def fefo(medicine_id):
     medicine = db.get_or_404(Medicine, medicine_id)
     if medicine.archived:
         abort(404, "Medicine was not found.")
-    batch = db.session.scalar(
+    eligible = list(db.session.scalars(
         db.select(Batch)
         .where(
             Batch.medicine_id == medicine_id,
             Batch.quantity > 0,
             Batch.archived.is_(False),
-            Batch.expiry_date >= date.today(),
+            Batch.expiry_date >= pharmacy_today(),
         )
         .order_by(Batch.expiry_date, Batch.id)
-        .limit(1)
-    )
+    ))
     return jsonify(
-        batch=batch_dict(batch) if batch else None,
+        batch=batch_dict(eligible[0]) if eligible else None,
+        batches=[batch_dict(batch) for batch in eligible],
         pricing=pricing_terms(medicine.unit_price_minor, 0),
         buyer_pricing={
             buyer: pricing_terms(buyer_price(medicine, buyer), 0)
@@ -257,11 +281,12 @@ def receive():
     manufactured = None
     if data.get("manufacturing_date") not in (None, ""):
         manufactured = day(data, "manufacturing_date")
-    today = date.today()
+    today = pharmacy_today()
     if purchased > today or expiry < purchased:
         abort(400, "Check the purchase and expiry dates.")
     if manufactured is not None and manufactured > purchased:
         abort(400, "Manufacturing date must be on or before the purchase date.")
+    receipt_digest = digest([medicine_id, number, quantity, purchased.isoformat(), expiry.isoformat(), manufactured.isoformat() if manufactured else None, tax_category])
     # Locking the medicine also serializes creation of a new batch identity.
     med = db.session.scalar(
         db.select(Medicine).where(Medicine.id == medicine_id).with_for_update()
@@ -270,6 +295,10 @@ def receive():
         abort(404, "Medicine was not found.")
     prior = db.session.scalar(db.select(Movement).where(Movement.request_key == key))
     if prior:
+        if prior.request_digest:
+            if prior.kind != "received" or prior.user_id != g.user.id or prior.request_digest != receipt_digest:
+                abort(409, "Request key has already been used for a different operation.")
+            return jsonify(id=prior.batch_id, replayed=True)
         if (
             prior.kind != "received"
             or prior.quantity != quantity
@@ -278,7 +307,7 @@ def receive():
             or prior.batch.number != number
             or prior.batch.expiry_date != expiry
             or prior.batch.purchase_date != purchased
-            or (manufactured is not None and prior.batch.manufacturing_date != manufactured)
+            or prior.batch.manufacturing_date != manufactured
             or (prior.tax_category or "DEFAULT") != tax_category
         ):
             abort(409, "Request key has already been used for a different operation.")
@@ -324,6 +353,8 @@ def receive():
             quantity=quantity,
             tax_category=tax_category,
             request_key=key,
+            request_digest=receipt_digest,
+            product_snapshot=product_snapshot(batch),
         )
     )
     db.session.commit()
@@ -371,6 +402,7 @@ def adjust():
         quantity=quantity,
         reason=reason,
         request_key=key,
+        product_snapshot=product_snapshot(db.session.get(Batch, batch_id)),
     )
     db.session.add(movement)
     db.session.commit()

@@ -868,3 +868,95 @@ def test_fbr_business_sale_saves_printable_invoice(client, scheme, status, bps, 
     assert client.get(f'/api/invoices/{invoice["number"]}').json["invoice"] == invoice
     assert client.post("/api/invoices", headers=headers, json=values).json["replayed"]
     assert client.get(f"/api/fefo/{product}").json["batch"]["quantity"] == 1
+
+
+def test_audit_exact_receipt_retry_and_historical_identity(app, client):
+    h = login(client)
+    med = medicine(client, h)
+    today = date.today()
+    payload = dict(medicine_id=med, number="Audit", quantity=31,
+                   purchase_date=today.isoformat(), expiry_date=(today + timedelta(days=20)).isoformat(),
+                   manufacturing_date=(today - timedelta(days=10)).isoformat(), request_key=str(uuid4()))
+    result = client.post("/api/receipts", headers=h, json=payload)
+    assert result.status_code == 201
+    batch = result.json["id"]
+    changed = {k: v for k, v in payload.items() if k != "manufacturing_date"}
+    assert client.post("/api/receipts", headers=h, json=changed).status_code == 409
+    quote = client.get(f"/api/fefo/{med}").json["pricing"]
+    sale = dict(batch_id=batch, quantity=31, request_key=str(uuid4()), expected_pricing=quote)
+    assert client.post("/api/sales", headers=h, json=sale).status_code == 201
+    assert client.post("/api/sales", headers=h, json={**sale, "expected_pricing": {**quote, "unit_price_minor": 42}}).status_code == 409
+    assert client.get("/api/medicines").json["medicines"][0]["reorder_quantity"] == 31
+    with app.app_context():
+        db.session.get(Medicine, med).name = "Renamed"
+        db.session.commit()
+    rows = client.get("/api/reports?kind=sales").json["rows"]
+    assert rows[0]["medicine"] == "Paracetamol"
+    assert rows[0]["medicine_id"] == med and rows[0]["identity_source"] == "recorded"
+    assert all(row["medicine"] == "Paracetamol" for row in client.get("/api/movements").json["movements"])
+
+
+def test_audit_fefo_balances_and_stock_filters(app, client):
+    h = login(client)
+    med = medicine(client, h)
+    expired_batch(app, client, h, med, number="Expired")
+    early = receipt(client, h, med, offset=1, number="Early", quantity=2).json["id"]
+    later = receipt(client, h, med, offset=5, number="Later", quantity=3).json["id"]
+    assert [b["id"] for b in client.get(f"/api/fefo/{med}").json["batches"]] == [early, later]
+    assert client.post("/api/sales", headers=h, json=dict(batch_id=early, quantity=2, request_key=str(uuid4()))).status_code == 201
+    assert [b["id"] for b in client.get("/api/batches?stock=usable").json["batches"]] == [later]
+    assert client.get("/api/batches?stock=invalid").status_code == 400
+    alerts = client.get("/api/batches?stock=available&status=near_expiry").json["batches"]
+    assert len(alerts) == client.get("/api/dashboard").json["near_expiry_count"] == 1
+
+
+def test_audit_csv_headers_and_pharmacy_midnight(app, client):
+    from app.calendar import local_midnight_utc, pharmacy_today
+    h = login(client)
+    for kind in ("stock", "expiry", "sales"):
+        data = client.get(f"/api/reports?kind={kind}&format=csv").data.decode()
+        assert data.startswith("id,") and len(data.splitlines()) == 1
+    med = medicine(client, h)
+    batch = receipt(client, h, med, quantity=20).json["id"]
+    day = pharmacy_today()
+    for minutes in (-1, 0, 60, 300):
+        sale = client.post("/api/sales", headers=h, json=dict(batch_id=batch, quantity=1, request_key=str(uuid4())))
+        assert sale.status_code == 201
+        with app.app_context():
+            db.session.get(Sale, sale.json["id"]).created_at = local_midnight_utc(day) + timedelta(minutes=minutes)
+            db.session.commit()
+    rows = client.get(f"/api/reports?kind=sales&from={day}&to={day}").json["rows"]
+    assert len(rows) == client.get("/api/dashboard").json["sold_today"] == 3
+
+
+def test_audit_catalog_import_has_stable_identity(client):
+    h = login(client, "inventory")
+    rows = client.get("/api/medicine-list?stock=unrecorded").json["medicines"]
+    ref = rows[0]["reference"]
+    item = dict(name=ref["name"][:120], category="Medicine", strength="Pack A",
+                minimum_stock=5, reference_key=ref["reference_key"])
+    assert client.post("/api/medicines", headers=h, json=item).status_code == 201
+    assert client.post("/api/medicines", headers=h, json=item).status_code == 409
+    assert not any(r["reference"]["reference_key"] == ref["reference_key"] for r in client.get("/api/medicine-list?stock=unrecorded").json["medicines"])
+    assert client.post("/api/medicines", headers=h, json={**item, "reference_key": "bad"}).status_code == 400
+
+
+def test_audit_unhealthy_limiter(tmp_path, monkeypatch):
+    from app.extensions import limiter
+    app = create_app({"TESTING": True, "SECRET_KEY": "test", "RATELIMIT_ENABLED": True,
+                      "RATELIMIT_STORAGE_URI": "memory://", "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 'health.db'}"})
+    client = app.test_client()
+    assert client.get("/api/health").status_code == 200
+    with app.app_context():
+        monkeypatch.setattr(limiter.storage, "check", lambda: False)
+    assert client.get("/api/health").status_code == 503
+
+
+def test_audit_variant_correction_requires_explicit_confirmation(client):
+    h = login(client)
+    med = medicine(client, h)
+    assert receipt(client, h, med).status_code == 201
+    values = dict(name="Corrected label", category="Analgesic", strength="500 mg", minimum_stock=10)
+    assert client.put(f"/api/medicines/{med}", headers=h, json=values).status_code == 409
+    assert client.put(f"/api/medicines/{med}", headers=h, json={**values, "identity_correction": True}).status_code == 200
+    assert client.get("/api/movements").json["movements"][0]["medicine"] == "Paracetamol"

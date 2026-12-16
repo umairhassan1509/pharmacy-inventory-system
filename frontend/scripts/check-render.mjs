@@ -7,6 +7,11 @@ import { createServer } from "vite";
 // missing React bindings when a component is actually rendered.
 const server = await createServer({ server: { middlewareMode: true } });
 try {
+  const { saleUnits, invoiceSizeValid } = await server.ssrLoadModule("/src/quantities.js");
+  for (const [value, units] of [["1e2", null], ["1.0", null], ["1.5", null], ["0003", 3], ["0", null], ["100000001", null], ["100000000", 100000000]]) assert.equal(saleUnits(value), units);
+  assert.equal(invoiceSizeValid({items: Array(101).fill({})}), false);
+  assert.equal(invoiceSizeValid({items: [{ prescription: "é".repeat(33000) }]}), false);
+  assert.equal(invoiceSizeValid({items: [{ prescription: "é".repeat(32000) }]}), true);
   const { default: App } = await server.ssrLoadModule("/src/App.jsx");
   const { default: Auth } = await server.ssrLoadModule("/src/Auth.jsx");
   const { default: Dashboard } =

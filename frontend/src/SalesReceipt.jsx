@@ -8,7 +8,7 @@ function ReceiptContent({ invoice, className }) {
       <h2>Pharmacy sales receipt</h2>
       <p>
         Receipt #{invoice.number}<br />
-        {new Date(invoice.sold_at).toLocaleString()}<br />
+        {new Date(invoice.sold_at).toLocaleString("en-PK", {timeZone: "Asia/Karachi"})}<br />
         Served by {invoice.recorded_by}
         {invoice.buyer_type && <><br />Buyer: {buyerLabels[invoice.buyer_type]}</>}
         {invoice.sale_price && <><br />Pricing: Sale Price {invoice.sale_price}</>}

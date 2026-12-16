@@ -9,6 +9,7 @@ import sys
 import tkinter as tk
 
 from app.extensions import db
+from app.calendar import pharmacy_today
 from app.models import Batch, Medicine, Settings
 
 
@@ -16,13 +17,13 @@ def schedule_expiry_check(home):
     if not getattr(sys, "frozen", False):
         return
     marker = home / "expiry-task-v1"
-    if marker.exists():
-        return
     executable = sys.executable.replace("'", "''")
     script = f"""
 $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $name = 'PharmacyInventory-Expiry-' + $identity.User.Value
+$existing = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+if ($existing -and @($existing.Actions | Where-Object {{ $_.Execute -eq '{executable}' -and $_.Arguments -eq '--check-expiry' }}).Count -eq 1) {{ exit 0 }}
 $trigger = @((New-ScheduledTaskTrigger -Daily -At '09:00'), (New-ScheduledTaskTrigger -AtLogOn -User $identity.Name))
 $action = New-ScheduledTaskAction -Execute '{executable}' -Argument '--check-expiry'
 $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive
@@ -50,14 +51,14 @@ def due_batch_count(app, today):
 
 
 def show_expiry_notice(app, home):
-    today = date.today()
+    with app.app_context():
+        today = pharmacy_today()
     marker = home / "last-expiry-notice"
     if marker.exists() and marker.read_text(encoding="ascii") == today.isoformat():
         return
     count, days = due_batch_count(app, today)
     if not count:
         return
-    marker.write_text(today.isoformat(), encoding="ascii")
     window = tk.Tk()
     window.title("Pharmacy Inventory · Expiry reminder")
     window.resizable(False, False)
@@ -67,5 +68,8 @@ def show_expiry_notice(app, home):
     tk.Label(window, text="Review Batches & expiry in Pharmacy Inventory.",
              font=("Segoe UI", 10), padx=22).pack()
     tk.Button(window, text="Dismiss", command=window.destroy, default="active").pack(pady=14)
+    window.update_idletasks()
+    window.wait_visibility()
+    marker.write_text(today.isoformat(), encoding="ascii")
     window.after(25000, window.destroy)
     window.mainloop()

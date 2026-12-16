@@ -115,7 +115,7 @@ function UsableStock({ data, onNavigate }) {
 const pkr = new Intl.NumberFormat(undefined, { style: "currency", currency: "PKR" });
 const chartDay = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const chartDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
-const activityTime = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const activityTime = new Intl.DateTimeFormat(undefined, { timeZone: "Asia/Karachi", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const movementNames = { received: "Stock received", sold: "Sale recorded", adjusted: "Stock adjusted" };
 
 function SalesOverview({ summary }) {
@@ -183,8 +183,8 @@ function OverviewPanels({ data, onNavigate }) {
             {data.recent_activity.map((movement) => (
               <li key={movement.id}>
                 <span>{movementNames[movement.kind] || movement.kind}</span>
-                <strong title={[movement.brand, movement.medicine].filter(Boolean).join(" · ")}>
-                  {[movement.brand, movement.medicine].filter(Boolean).join(" · ")}
+                <strong title={[movement.brand, movement.medicine, movement.strength].filter(Boolean).join(" · ")}>
+                  {[movement.brand, movement.medicine, movement.strength].filter(Boolean).join(" · ")}
                 </strong>
                 <span>{movement.quantity > 0 ? "+" : ""}{movement.quantity.toLocaleString()}</span>
                 <time dateTime={movement.created_at}>{activityTime.format(new Date(movement.created_at))}</time>
@@ -207,7 +207,7 @@ function ExpiryList({ alerts }) {
             <Package size={18} aria-hidden="true" />
           </span>
           <div className="grow">
-            <strong>{batch.medicine} <small>{batch.strength}</small></strong>
+            <strong>{[batch.brand, batch.medicine].filter(Boolean).join(" · ")} <small>{batch.strength}</small></strong>
             <p>Batch {batch.number} · {batch.quantity} units · {batch.expiry_date}</p>
           </div>
           <Badge status={batch.status} />
@@ -224,7 +224,7 @@ function LowStockList({ products }) {
       {products.map((product) => (
         <div className="reorder-row" key={product.id}>
           <div>
-            <strong>{product.name}</strong>
+            <strong>{[product.brand, product.name, product.strength].filter(Boolean).join(" · ")} (#{product.id})</strong>
             <p>{product.usable_stock} available · Minimum {product.minimum_stock}</p>
           </div>
           <span className="reorder-number">+{product.reorder_quantity}<small>suggested</small></span>
