@@ -1,8 +1,10 @@
 import csv
 import io
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, timedelta, timezone
 from flask import Blueprint, Response, abort, current_app, g, jsonify, request
 from sqlalchemy.orm import joinedload
+from .calendar import pharmacy_today, local_midnight_utc
+from .audit_identity import historical_identity
 from .extensions import db
 from .models import Batch, Invoice, Medicine, Movement, Sale
 from .pricing import display_amount, sale_amounts, sale_tax_amounts
@@ -47,7 +49,7 @@ def usable_stock_page():
     except ValueError:
         abort(400, "Invalid page.")
 
-    today = date.today()
+    today = pharmacy_today()
     grouped = (
         stocked_batches().with_only_columns(
             Batch.medicine_id, db.func.sum(Batch.quantity).label("units"),
@@ -75,7 +77,7 @@ def usable_stock_page():
 @roles_required()
 def dashboard():
     medicines = medicine_rows(include_lookup=True)
-    today = date.today()
+    today = pharmacy_today()
     statement = stocked_batches()
     alerts = [
         batch_dict(batch) for batch in db.session.scalars(
@@ -117,8 +119,7 @@ def dashboard():
         recent_activity=[
             {
                 "id": movement.id,
-                "medicine": movement.batch.medicine.name,
-                "brand": movement.batch.medicine.brand,
+                **historical_identity(movement),
                 "kind": movement.kind,
                 "quantity": movement.quantity,
                 "created_at": movement.created_at.replace(tzinfo=timezone.utc).isoformat(),
@@ -127,16 +128,11 @@ def dashboard():
         ],
         alerts=alerts,
         low_stock=[
-            {field: m[field] for field in ("id", "name", "usable_stock", "minimum_stock", "reorder_quantity")}
+            {field: m[field] for field in ("id", "name", "brand", "strength", "usable_stock", "minimum_stock", "reorder_quantity")}
             if summary else m
             for m in medicines if m["low_stock"]
         ],
     )
-
-
-def local_midnight_utc(day):
-    # Sales timestamps are stored in UTC. Dashboard dates follow the server's local calendar.
-    return datetime.combine(day, time.min).astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def active_sales(statement):
@@ -198,14 +194,13 @@ def movements():
         movements=[
             dict(
                 id=m.id,
-                medicine=m.batch.medicine.name,
-                batch=m.batch.number,
+                **historical_identity(m),
                 kind=m.kind,
                 quantity=m.quantity,
                 tax_category=m.tax_category,
                 reason=m.reason,
                 user=m.user.name,
-                created_at=m.created_at.isoformat(),
+                created_at=m.created_at.replace(tzinfo=timezone.utc).isoformat(),
             )
             for m in result.items
         ],
@@ -239,25 +234,24 @@ def report():
             start, end = request.args.get("from"), request.args.get("to")
             if start:
                 stmt = stmt.where(
-                    db.func.date(Sale.created_at) >= date.fromisoformat(start)
+                    Sale.created_at >= local_midnight_utc(date.fromisoformat(start))
                 )
             if end:
                 stmt = stmt.where(
-                    db.func.date(Sale.created_at) <= date.fromisoformat(end)
+                    Sale.created_at < local_midnight_utc(date.fromisoformat(end) + timedelta(days=1))
                 )
             if start and end and start > end:
                 abort(400, "Start date must precede end date.")
-        except ValueError:
+        except (ValueError, OverflowError):
             abort(400, "Invalid report date.")
         rows = [
             dict(
                 id=s.id,
-                medicine=s.batch.medicine.name,
-                batch=s.batch.number,
+                **historical_identity(s),
                 quantity=s.quantity,
                 user_id=s.user_id,
                 invoice_number=s.invoice_id,
-                created_at=s.created_at.isoformat(),
+                created_at=s.created_at.replace(tzinfo=timezone.utc).isoformat(),
                 **sale_amounts(s),
                 **sale_tax_amounts(s),
             )
@@ -267,9 +261,14 @@ def report():
         abort(400, "Unknown report type.")
     if request.args.get("format") == "csv":
         output = io.StringIO()
+        fields = {
+            "stock": "id name category brand strength minimum_stock usable_stock low_stock sold_last_30_days reorder_quantity",
+            "expiry": "id medicine_id medicine brand strength number quantity purchase_date manufacturing_date expiry_date status",
+            "sales": "id medicine_id medicine brand strength batch identity_source quantity user_id invoice_number created_at unit_price_pkr discount_percent discount_pkr total_pkr tax_status tax_percent tax_pkr amount_payable_pkr",
+        }[kind].split()
+        writer = csv.DictWriter(output, fieldnames=fields)
+        writer.writeheader()
         if rows:
-            writer = csv.DictWriter(output, fieldnames=rows[0].keys())
-            writer.writeheader()
             for row in rows:
                 # Prevent spreadsheet formula execution in exported user-entered text.
                 writer.writerow(

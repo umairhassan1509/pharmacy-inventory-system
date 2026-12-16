@@ -6,6 +6,8 @@ from flask import Blueprint, abort, g, jsonify, request
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
+from .calendar import pharmacy_today
+from .audit_identity import digest as request_digest, product_snapshot
 from .extensions import db
 from .models import Batch, Invoice, Medicine, Movement, PrescriptionSale, Sale, Settings
 from .pricing import (
@@ -38,7 +40,7 @@ def prescription_details(data):
     if not isinstance(data, dict) or data.get("verified") is not True:
         abort(400, "Verify the signed prescription and complete the register details.")
     prescribed_on = day(data, "prescription_date")
-    if prescribed_on > date.today():
+    if prescribed_on > pharmacy_today():
         abort(400, "Prescription date cannot be in the future.")
     fields = {
         "patient_name": 120,
@@ -105,6 +107,10 @@ def record_sale():
     status = tax_selection(data)
     prior = db.session.scalar(db.select(Sale).where(Sale.request_key == key))
     if prior:
+        if prior.request_digest and prior.request_digest != request_digest(data):
+            abort(409, "Request key has already been used for a different sale payload.")
+        if not prior.request_digest and "expected_pricing" in data and data["expected_pricing"] != pricing_terms(prior.unit_price_minor, prior.discount_bps or 0):
+            abort(409, "Request key has already been used with different pricing.")
         if (prior.batch_id, prior.quantity, prior.user_id) != (
             batch_id,
             quantity,
@@ -136,6 +142,7 @@ def record_sale():
     sale, _, register = record_line(
         data, batch_id, quantity, key, buyer_type=buyer_type, require_price=tax_bps is not None,
     )
+    sale.request_digest = request_digest(data)
     if "tax_status" in data:
         sale.tax_status = status
         sale.tax_bps = tax_bps
@@ -185,7 +192,7 @@ def record_line(data, batch_id, quantity, key, *, buyer_type, invoice=None, requ
         .where(
             Batch.id == batch_id,
             Batch.quantity >= quantity,
-            Batch.expiry_date >= date.today(),
+            Batch.expiry_date >= pharmacy_today(),
         )
         .values(quantity=Batch.quantity - quantity)
     )
@@ -207,12 +214,15 @@ def record_line(data, batch_id, quantity, key, *, buyer_type, invoice=None, requ
         total_minor=gross,
         invoice_id=invoice.id if invoice is not None else None,
     )
+    batch = db.session.get(Batch, batch_id)
+    sale.product_snapshot = product_snapshot(batch)
     db.session.add(sale)
     db.session.add(
         Movement(
             batch_id=batch_id,
             user_id=g.user.id,
             kind="sold",
+            product_snapshot=sale.product_snapshot,
             quantity=-quantity,
             request_key=key,
         )
@@ -377,6 +387,8 @@ def checkout():
         tax = cumulative_tax or 0
         product = batch.medicine
         snapshots[batch_id] = {
+            "medicine_id": product.id,
+            "batch_id": batch.id,
             "name": product.name,
             "brand": product.brand,
             "strength": product.strength,
