@@ -1,3 +1,4 @@
+import { pharmacyDate } from "./quantities";
 import { useEffect, useRef, useState } from "react";
 import {
   LayoutDashboard,
@@ -52,6 +53,8 @@ export default function App() {
     [users, setUsers] = useState([]),
     [history, setHistory] = useState(null),
     [report, setReport] = useState([]);
+  const [formLocked, setFormLocked] = useState(false);
+  const [reportState, setReportState] = useState(null);
   const [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [modal, setModal] = useState(null),
@@ -67,9 +70,15 @@ export default function App() {
     [historyPage, setHistoryPage] = useState(1),
     [batchPage, setBatchPage] = useState(1),
     [dates, setDates] = useState({ from: "", to: "" });
+  const reportKey = JSON.stringify([kind, dates.from, dates.to]);
   const [refresh, setRefresh] = useState(0),
     [receiptVersion, setReceiptVersion] = useState(0),
     [loading, setLoading] = useState(false);
+  useEffect(() => {
+    let today = pharmacyDate();
+    const timer = setInterval(() => { const next = pharmacyDate(); if (next !== today) { today = next; setRefresh((r) => r + 1); } }, 15000);
+    return () => clearInterval(timer);
+  }, []);
   const [receiptVisible, setReceiptVisible] = useState(false);
   const [directReceipt, setDirectReceipt] = useState(null);
   function returnToSignIn() {
@@ -133,6 +142,7 @@ export default function App() {
   useEffect(() => {
     if (!user || receiptVisible) return;
     let cancelled = false;
+    if (page === "reports") { setReport([]); setReportState(null); }
     const request =
       page === "users"
         ? api("/users")
@@ -147,10 +157,13 @@ export default function App() {
           if (cancelled) return;
           if (page === "users") setUsers(r.users);
           if (page === "history") setHistory(r);
-          if (page === "reports") setReport(r.rows);
+          if (page === "reports") { setReport(r.rows); setReportState({ key: reportKey, ok: true }); }
         })
         .catch((e) => {
-          if (!cancelled) setError(e.message);
+          if (!cancelled) {
+            if (page === "reports") setReportState({ key: reportKey, error: e.message });
+            else setError(e.message);
+          }
         });
     return () => {
       cancelled = true;
@@ -163,6 +176,7 @@ export default function App() {
     if (modal || receiving) pageHeading.current?.focus();
   }, [modal, receiving]);
   function navigate(p, { expiry = "", batchStock = "", productStock = "" } = {}) {
+    if (formLocked) { setError("Resolve the pending sale before leaving this form."); return; }
     setDirectReceipt(null);
     setReceiptVisible(false);
     setPage(p);
@@ -190,6 +204,7 @@ export default function App() {
     setReceivingProduct(id);
   }
   async function logout() {
+    if (formLocked) { setError("Resolve the pending sale first."); return; }
     try {
       await api("/auth/logout", { method: "POST" });
       returnToSignIn();
@@ -198,6 +213,7 @@ export default function App() {
     }
   }
   async function openSettings() {
+    if (formLocked) { setError("Resolve the pending sale first."); return; }
     try {
       setModal({ type: "settings", record: await api("/settings") });
     } catch (e) {
@@ -244,6 +260,7 @@ export default function App() {
     settings: "Settings",
   }[modal.type];
   function closeForm() {
+    setFormLocked(false);
     setModal(null);
     requestAnimationFrame(() => pageHeading.current?.focus());
   }
@@ -255,7 +272,7 @@ export default function App() {
         (stock === "available" && b.quantity > 0) ||
         (stock === "usable" && b.quantity > 0 && b.status !== "expired") ||
         (stock === "empty" && b.quantity === 0)) &&
-      `${b.medicine} ${b.number}`.toLowerCase().includes(query.toLowerCase()),
+      `${b.brand || ""} ${b.medicine} ${b.strength} ${b.number} ${b.medicine_id}`.toLowerCase().includes(query.toLowerCase()),
   );
   const batchPages = Math.max(1, Math.ceil(filteredBatches.length / 50));
   const visibleBatchPage = Math.min(batchPage, batchPages);
@@ -403,6 +420,7 @@ export default function App() {
             )}
             <span className="today">
               {new Date().toLocaleDateString(undefined, {
+                timeZone: "Asia/Karachi",
                 day: "numeric",
                 month: "short",
                 year: "numeric",
@@ -410,7 +428,7 @@ export default function App() {
             </span>
             <button
               className="notification icon-button"
-              onClick={() => navigate("batches", { expiry: "near_expiry" })}
+              onClick={() => navigate("batches", { expiry: "near_expiry", batchStock: "available" })}
               aria-label="View near-expiry batches"
             >
               <Bell size={20} />
@@ -518,10 +536,10 @@ export default function App() {
                   <tr key={b.id}>
                     <td>
                       <strong>
-                        {b.medicine}{" "}
+                        {[b.brand, b.medicine].filter(Boolean).join(" · ")}{" "}
                         <span className="muted">{b.strength}</span>
                       </strong>
-                      <small>{b.number}</small>
+                      <small>{b.number} · Product #{b.medicine_id}</small>
                     </td>
                     <td>{b.purchase_date}</td>
                     <td>{b.manufacturing_date || "—"}</td>
@@ -586,10 +604,10 @@ export default function App() {
                 rows={history?.movements || []}
                 render={(m) => (
                   <tr key={m.id}>
-                    <td>{new Date(m.created_at + "Z").toLocaleString()}</td>
+                    <td>{new Date(m.created_at).toLocaleString("en-PK", {timeZone: "Asia/Karachi"})}</td>
                     <td>
-                      <strong>{m.medicine}</strong>
-                      <small>{m.batch}</small>
+                      <strong>{[m.brand, m.medicine, m.strength].filter(Boolean).join(" · ")}</strong>
+                      <small>{m.batch} · Product #{m.medicine_id}{m.identity_source === "legacy/current label" ? " · Legacy/current label" : ""}</small>
                     </td>
                     <td>
                       <Badge status={m.kind} />
@@ -663,13 +681,15 @@ export default function App() {
                 )}
                 <a
                   className="button outline export"
-                  href={`/api/reports?kind=${kind}&format=csv&from=${dates.from}&to=${dates.to}`}
+                  aria-disabled={!reportState?.ok || reportState.key !== reportKey}
+                  onClick={(e) => { if (!reportState?.ok || reportState.key !== reportKey) e.preventDefault(); }}
+                  href={reportState?.ok && reportState.key === reportKey ? `/api/reports?kind=${kind}&format=csv&from=${dates.from}&to=${dates.to}` : undefined}
                 >
                   <Download size={17} />
                   Export CSV
                 </a>
               </div>
-              {report.length ? (
+              {reportState?.key !== reportKey ? <p role="status">Loading report…</p> : reportState.error ? <ErrorMessage error={reportState.error} /> : report.length ? (
                 <Table
                   columns={Object.keys(report[0]).filter((key) => key !== "id").map((k) =>
                     k.replaceAll("_", " "),
@@ -731,6 +751,7 @@ export default function App() {
                 medicines={modal.prescriptionOnly ? prescriptionMedicines : medicines}
                 batches={batches}
                 onSaved={saved}
+                onLockChange={setFormLocked}
                 onClose={closeForm}
               />
             </section>

@@ -29,7 +29,7 @@ export default function PrescriptionRegister() {
             empty="No prescription sales have been recorded."
             render={(entry) => (
               <tr key={entry.register_number}>
-                <td><strong>#{entry.register_number}</strong><small>{new Date(entry.sold_at).toLocaleString()}</small></td>
+                <td><strong>#{entry.register_number}</strong><small>{new Date(entry.sold_at).toLocaleString("en-PK", {timeZone: "Asia/Karachi"})}</small></td>
                 <td>
                   <strong>{entry.patient_name}</strong>
                   <small>{entry.patient_address}</small>

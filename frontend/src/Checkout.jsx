@@ -1,3 +1,4 @@
+import { saleUnits, invoiceSizeValid, MAX_INVOICE_LINES } from "./quantities";
 import { useEffect, useRef, useState } from "react";
 import { api, operationKey } from "./api";
 import { productByBarcode } from "./barcodes";
@@ -27,13 +28,20 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale, on
   const [taxStatus, setTaxStatus] = useState("not_checked");
   const saleTax = useSaleTax();
   const [taxScheme, setTaxScheme] = useState("configured");
-  const taxRate = selectedTaxRate(saleTax, taxStatus, taxScheme);
+
   const [barcode, setBarcode] = useState("");
   const [productId, setProductId] = useState("");
   const [error, setError] = useState("");
   const [adds, setAdds] = useState(0);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(null);
+  const taxRate = pending ? pending.expected_tax_bps : selectedTaxRate(saleTax, taxStatus, taxScheme);
+  const [stockByProduct, setStockByProduct] = useState({});
+  const cartRef = useRef(cart);
+  cartRef.current = cart;
+  const adding = useRef(false);
+  const availableFor = (id) => stockByProduct[id] ?? eligibleBatches(batches, id);
+  useEffect(() => { setStockByProduct({}); }, [batches]);
   const [invoice, setInvoice] = useState(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyPage, setHistoryPage] = useState(1);
@@ -68,21 +76,29 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale, on
 
   async function addProduct(product) {
     if (!product || busy || pending) return;
+    if (adding.current) { setError("Stock check in progress. Scan again when it finishes."); return; }
+    adding.current = true;
     setError("");
     setAdds((count) => count + 1);
     try {
-      const { batch, buyer_pricing } = await api(`/fefo/${product.id}`);
+      const { batch, batches: fresh, buyer_pricing } = await api(`/fefo/${product.id}`);
+      setStockByProduct((prev) => ({...prev, [product.id]: fresh}));
       if (!batch) throw new Error(`${product.name} has no eligible stock.`);
-      const id = operationKey();
-      setCart((current) => {
-        const existing = current.find((row) => row.batchId === batch.id);
-        return existing
-          ? current.map((row) => row === existing ? { ...row, quantity: String(Number(row.quantity) + 1), buyer_pricing } : row)
-          : [...current, { id, product, batch, batchId: batch.id, quantity: "1", buyer_pricing }];
-      });
+      const current = cartRef.current;
+      const existing = current.find((row) => row.batchId === batch.id);
+      if (existing && (saleUnits(existing.quantity) === null || saleUnits(existing.quantity) >= batch.quantity))
+        throw new Error(`Batch ${batch.number} cannot supply another unit. Select another batch explicitly or reduce the quantity.`);
+      if (!existing && current.length >= MAX_INVOICE_LINES)
+        throw new Error("A receipt supports at most 100 lines. Complete this receipt before adding more.");
+      const next = existing
+        ? current.map((row) => row === existing ? { ...row, quantity: String(saleUnits(row.quantity) + 1), buyer_pricing, batch } : row)
+        : [...current, { id: operationKey(), product, batch, batchId: batch.id, quantity: "1", buyer_pricing }];
+      cartRef.current = next;
+      setCart(next);
     } catch (error) {
       setError(error.message);
     } finally {
+      adding.current = false;
       setAdds((count) => count - 1);
     }
   }
@@ -112,17 +128,18 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale, on
     setCart((current) => current.map((row) => row.id === id ? { ...row, ...change } : row));
   }
 
-  async function reloadPricing() {
-    setError("");
+  async function reloadPricing(message = "") {
+    setError(message);
     setBusy(true);
     saleTax.reload();
     try {
       const records = await Promise.all([...new Set(cart.map((row) => row.product.id))].map(async (id) => {
-        const { buyer_pricing } = await api(`/fefo/${id}`);
-        return [id, { buyer_pricing }];
+        const { buyer_pricing, batches } = await api(`/fefo/${id}`);
+        return [id, { buyer_pricing, batches }];
       }));
       const quotes = new Map(records);
-      setCart((current) => current.map((row) => ({ ...row, ...quotes.get(row.product.id) })));
+      setStockByProduct(Object.fromEntries(records.map(([id, quote]) => [id, quote.batches])));
+      setCart((current) => current.map((row) => ({ ...row, buyer_pricing: quotes.get(row.product.id).buyer_pricing })));
     } catch (error) {
       setError(error.message);
     } finally {
@@ -132,7 +149,7 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale, on
 
   async function submit(event) {
     event.preventDefault();
-    if (busy || adds || !cart.length || (!pending && (hasMissingPrice || missingTaxRate))) return;
+    if (busy || adds || !cart.length || (!pending && (hasMissingPrice || missingTaxRate || invalidQuantity))) return;
     setError("");
     const values = new FormData(event.currentTarget);
     const payload = pending || {
@@ -143,11 +160,12 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale, on
       ...(taxScheme !== "configured" && { tax_scheme: taxScheme }),
       items: cart.map((row) => ({
         batch_id: row.batchId,
-        quantity: Number(row.quantity),
+        quantity: saleUnits(row.quantity),
         expected_pricing: priceForBuyer(row, buyer),
         ...(row.product.prescription_register && { prescription: readPrescription(values, row.id) }),
       })),
     };
+    if (!invoiceSizeValid(payload)) { setError("Receipt exceeds 100 lines or 64 KiB. Split the receipt or shorten prescription details."); return; }
     setBusy(true);
     try {
       const result = await api("/invoices", { method: "POST", body: payload, signal: AbortSignal.timeout(20000) });
@@ -167,7 +185,8 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale, on
         setError("Sale status is unknown. Retry the same checkout to avoid recording it twice.");
       } else {
         setPending(null);
-        setError(error.message);
+        if (error.status === 409) await reloadPricing(error.message + " Stock and pricing refreshed; review your cart.");
+        else setError(error.message);
       }
     } finally {
       setBusy(false);
@@ -195,9 +214,14 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale, on
     }} />;
   }
 
+  const invalidQuantity = !pending && cart.some((row) => {
+    const units = saleUnits(row.quantity);
+    const batch = availableFor(row.product.id).find((b) => b.id === row.batchId);
+    return units === null || !batch || units > batch.quantity;
+  });
   const subtotal = cart.reduce((sum, row) => {
     const price = priceForBuyer(row, buyer).unit_price_minor;
-    return !/^[0-9]{1,9}$/.test(row.quantity) || price == null
+    return saleUnits(row.quantity) === null || price == null
       ? sum : sum + BigInt(price) * BigInt(row.quantity);
   }, 0n);
   const tax = taxForAmount(subtotal, taxRate);
@@ -266,13 +290,14 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale, on
             </section>
             <section className="panel checkout-panel checkout-cart">
               <h3>Items in sale</h3>
+              <p className="form-help">{cart.length} of 100 lines. Receipts must also fit within 64 KiB; long prescription details may require separate receipts.</p>
               {!cart.length && <p className="muted">The cart is empty.</p>}
               {cart.map((row) => {
                 const unitPrice = priceForBuyer(row, buyer).unit_price_minor;
-                const lineTotal = unitPrice != null && /^[0-9]{1,9}$/.test(row.quantity)
+                const lineTotal = unitPrice != null && saleUnits(row.quantity) !== null
                   ? currency(BigInt(unitPrice) * BigInt(row.quantity)) : null;
-                const available = eligibleBatches(batches, row.product.id);
-                const selected = available.find((batch) => batch.id === row.batchId) || row.batch;
+                const available = availableFor(row.product.id);
+                const selected = available.find((batch) => batch.id === row.batchId) || { ...row.batch, quantity: 0, status: "unavailable" };
                 const options = available.some((batch) => batch.id === row.batchId)
                   ? available
                   : [...available, selected];
@@ -286,13 +311,13 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale, on
                           if (batch) changeRow(row.id, { batchId: batch.id, batch });
                         }}>
                           {options.map((batch) => (
-                            <option key={batch.id} value={batch.id} disabled={cart.some((line) => line.id !== row.id && line.batchId === batch.id)}>
+                            <option key={batch.id} value={batch.id} disabled={batch.quantity <= 0 || cart.some((line) => line.id !== row.id && line.batchId === batch.id)}>
                               {batch.number} · {batch.quantity} available · {batch.expiry_date}
                             </option>
                           ))}
                         </select>
                       </Field>
-                      <Field label="Quantity" type="number" min="1" max={selected.quantity} required
+                      <Field label="Quantity" type="text" inputMode="numeric" pattern="[0-9]+" required
                         value={row.quantity} onChange={(event) => changeRow(row.id, { quantity: event.target.value })} />
                       <output className="line-total" aria-label={`Total for ${row.product.name}`}>{lineTotal ?? "—"}</output>
                       <button className="text-button" type="button" aria-label={`Remove ${row.product.name}`}
@@ -314,19 +339,20 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale, on
             <div><dt>Buyer</dt><dd>{buyerLabels[buyer]}</dd></div>
             <div><dt>Pricing</dt><dd>Sale Price {priceTier(buyer)}</dd></div>
             <div><dt>Income tax status</dt><dd>{taxLabels[taxStatus]}</dd></div>
-            <div><dt>Subtotal</dt><dd>{hasMissingPrice ? "—" : currency(subtotal)}</dd></div>
-            <div><dt>Tax</dt><dd>{tax == null || hasMissingPrice ? "—" : currency(tax)}</dd></div>
-            <div><dt><strong>Total payable</strong></dt><dd><strong>{hasMissingPrice || missingTaxRate ? "—" : currency(subtotal + (tax ?? 0n))}</strong></dd></div>
+            <div><dt>Subtotal</dt><dd>{hasMissingPrice || invalidQuantity ? "—" : currency(subtotal)}</dd></div>
+            <div><dt>Tax</dt><dd>{tax == null || hasMissingPrice || invalidQuantity ? "—" : currency(tax)}</dd></div>
+            <div><dt><strong>Total payable</strong></dt><dd><strong>{hasMissingPrice || missingTaxRate || invalidQuantity ? "—" : currency(subtotal + (tax ?? 0n))}</strong></dd></div>
           </dl>
+          {invalidQuantity && <p className="form-help" role="status">Review quantities and available balances before saving.</p>}
           {hasMissingPrice && <p className="form-help" role="status">Ask the administrator to set the missing Sale Price {priceTier(buyer)} in Medicines.</p>}
           <div className="receipt-summary-actions">
             <button className="button" type="submit"
-              disabled={!cart.length || !!adds || busy || (!pending && (hasMissingPrice || missingTaxRate))}>
+              disabled={!cart.length || !!adds || busy || (!pending && (hasMissingPrice || missingTaxRate || invalidQuantity))}>
               <Printer size={16} aria-hidden="true" />
               {busy ? "Saving…" : pending ? "Retry checkout" : "Save & view receipt"}
             </button>
             <button className="button outline" type="button" disabled={locked} onClick={() => scanner.current?.focus()}>Back to items</button>
-            <button className="text-button" type="button" disabled={!!adds || locked} onClick={reloadPricing}>Reload pricing</button>
+            <button className="text-button" type="button" disabled={!!adds || locked} onClick={() => reloadPricing()}>Reload stock and pricing</button>
           </div>
         </aside>
       </form>
@@ -356,7 +382,7 @@ export default function Checkout({ medicines, batches, onSaved, onSingleSale, on
             render={(row) => (
               <tr key={row.number}>
                 <td>#{row.number}</td>
-                <td>{new Date(row.sold_at).toLocaleString()}</td>
+                <td>{new Date(row.sold_at).toLocaleString("en-PK", {timeZone: "Asia/Karachi"})}</td>
                 <td>{buyerLabels[row.buyer_type] ?? "—"}</td>
                 <td>{taxLabels[row.tax_status] ?? "—"}</td>
                 <td>{row.sale_price ? `Sale Price ${row.sale_price}` : "—"}</td>
