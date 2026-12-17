@@ -11,7 +11,7 @@ function amount(value) {
 }
 
 export function validAdjustmentQuantity(quantity, available) {
-  return Number.isInteger(quantity) && quantity < 0 && quantity >= -available;
+  return Number.isInteger(quantity) && quantity > 0 && quantity <= available;
 }
 
 export default function RecordForm({
@@ -121,10 +121,13 @@ export default function RecordForm({
       "reorder_days",
     ])
       if (key in values) values[key] = Number(values[key]);
-    if (type === "adjust" && !validAdjustmentQuantity(values.quantity, record.quantity)) {
-      setError("Enter a negative whole number within the batch quantity. Use Receive stock to add units.");
-      setBusy(false);
-      return;
+    if (type === "adjust") {
+      if (!validAdjustmentQuantity(values.quantity, record.quantity)) {
+        setError("Enter the number of units to remove, up to the quantity in this batch.");
+        setBusy(false);
+        return;
+      }
+      values.quantity = -values.quantity;
     }
     if ("conditions" in values) {
       values.conditions = values.conditions.split(/\r?\n/).map((name) => name.trim()).filter(Boolean);
@@ -478,23 +481,24 @@ export default function RecordForm({
       {type === "adjust" && (
         <>
           <p className="form-help">
-            {[record.brand, record.medicine, record.strength].filter(Boolean).join(" · ")} (#{record.medicine_id}) · {record.number} · {record.quantity} units
-            in batch
+            {[record.brand, record.medicine, record.strength].filter(Boolean).join(" · ")} (#{record.medicine_id})
+            <br />Batch {record.number} · Expiry {record.expiry_date} · {record.quantity} units in batch
           </p>
+          <p className="form-help">Match the batch number on the pack. For damage, count only the packs you physically found damaged. A near-expiry date alone needs no adjustment.</p>
           <input type="hidden" name="batch_id" value={record.id} />
           <Field
-            label="Quantity change (negative to remove)"
+            label="Units to remove"
             name="quantity"
             type="number"
-            min={-record.quantity}
-            max="-1"
+            min={1}
+            max={record.quantity}
             step="1"
             disabled={record.quantity <= 0}
             required
           />
           <p className="form-help">Use Receive stock to add units to a batch.</p>
           <Field label="Reason">
-            <textarea name="reason" maxLength={255} required rows="3" />
+            <textarea name="reason" placeholder="e.g. Damaged seal" maxLength={255} required rows="3" />
           </Field>
         </>
       )}
@@ -610,7 +614,7 @@ export default function RecordForm({
           Cancel
         </button>
         <button className="button" disabled={busy || (type === "receive" && !medicine) || (type === "sale" && cannotSell && !pendingSale) || (type === "adjust" && record.quantity <= 0)}>
-          {busy ? "Saving…" : pendingSale ? "Retry sale" : type === "sale" ? "Save & view receipt" : "Save record"}
+          {busy ? "Saving…" : pendingSale ? "Retry sale" : type === "sale" ? "Save & view receipt" : type === "adjust" ? "Remove units" : "Save record"}
         </button>
       </div>
     </form>

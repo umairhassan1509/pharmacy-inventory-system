@@ -72,7 +72,11 @@ function UsableStock({ data, onNavigate }) {
         <header className="panel-header">
           <div>
             <h3 id="usable-stock-title">Usable stock by medicine</h3>
-            <p className="form-help">{data.usable_units.toLocaleString()} usable units{result && ` across ${total.toLocaleString()} medicines`}</p>
+            <p className="form-help">Usable units: {data.usable_units.toLocaleString()}</p>
+            <p className="form-help">
+              {result && !failure && <>Medicines with usable stock: {total.toLocaleString()} · </>}
+              Total registered medicines: {data.total_medicines.toLocaleString()}
+            </p>
           </div>
           <button className="text-button" type="button" onClick={() => onNavigate("batches", { batchStock: "usable" })}>
             View all usable batches
@@ -98,7 +102,7 @@ function UsableStock({ data, onNavigate }) {
             </tr>
           )} />}
         {!failure && rows.length > 0 && <div className="pagination medicine-pager">
-          <span>Showing {start + 1}–{start + rows.length} of {total.toLocaleString()} medicines</span>
+          <span>Showing {start + 1}–{start + rows.length} of {total.toLocaleString()} medicines with usable stock</span>
           {pages > 1 && <div className="button-row">
             <button className="button outline" type="button" disabled={page <= 1}
               onClick={() => setPage(page - 1)}>Previous</button>

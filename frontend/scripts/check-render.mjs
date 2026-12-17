@@ -45,6 +45,8 @@ try {
   assert.match(overview(), /Total medicines<\/p><strong>25,000<\/strong>/);
   assert.doesNotMatch(overview(), /Usable units|Practice/);
   assert.match(overview("usable"), /Usable stock by medicine/);
+  assert.match(overview("usable"), /Usable units:.*0/);
+  assert.match(overview("usable"), /Total registered medicines:.*25,000/);
   assert.match(overview("expiry"), /No batches need expiry review/);
   assert.match(overview("stock"), /No products are below their stock minimum/);
   assert.match(
@@ -58,22 +60,23 @@ try {
     /Medicine name/,
   );
   for (const [quantity, available, valid] of [
-    [-1, 20, true], [-20, 20, true], [-21, 20, false],
-    [0, 20, false], [1, 20, false], [500, 20, false],
-    [-1.5, 20, false], [-1, 0, false], [NaN, 20, false],
+    [1, 20, true], [20, 20, true], [21, 20, false],
+    [0, 20, false], [-1, 20, false], [500, 20, false],
+    [1.5, 20, false], [1, 0, false], [NaN, 20, false],
   ]) {
     assert.equal(validAdjustmentQuantity(quantity, available), valid);
   }
   const adjustment = (quantity) => renderToString(React.createElement(Form, {
     type: "adjust",
-    record: { id: 1, medicine: "Paracetamol", number: "A", quantity },
+    record: { id: 1, medicine: "Paracetamol", number: "A", quantity, expiry_date: "2026-12-20" },
     medicines: [],
     batches: [],
   }));
-  assert.match(adjustment(20), /min="-20" max="-1" step="1"/);
+  assert.match(adjustment(20), /min="1" max="20" step="1"/);
+  assert.match(adjustment(20), /Match the batch number on the pack/);
   assert.match(adjustment(20), /Use Receive stock to add units/);
   assert.match(adjustment(0), /<input(?=[^>]*name="quantity")(?=[^>]*disabled="")[^>]*>/);
-  assert.match(adjustment(0), /<button class="button" disabled="">Save record/);
+  assert.match(adjustment(0), /<button class="button" disabled="">Remove units/);
   console.log(
     "Application, landing, dashboard, medicine form and deduction-only adjustment render successfully.",
   );
