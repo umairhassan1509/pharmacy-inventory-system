@@ -16,7 +16,7 @@ inventory = Blueprint("inventory", __name__, url_prefix="/api")
 
 CATALOG_FIELDS = {"generic_name": 160, "dosage_form": 80, "route": 80, "release_type": 80}
 CONDITION_LIMIT = 40
-TAX_CATEGORIES = {"DEFAULT", "STANDARD-RATED", "REDUCED-RATED", "ZERO-RATED", "EXEMPT"}
+TAX_CATEGORIES = {"STANDARD-RATED", "REDUCED-RATED", "ZERO-RATED", "EXEMPT"}
 
 
 def stock_match(medicine, quantity):
@@ -275,7 +275,7 @@ def receive():
     number = text(data, "number", 80)
     quantity = integer(data, "quantity", 1)
     purchased, expiry = day(data, "purchase_date"), day(data, "expiry_date")
-    tax_category = data.get("tax_category", "DEFAULT")
+    tax_category = data.get("tax_category")
     if not isinstance(tax_category, str) or tax_category not in TAX_CATEGORIES:
         abort(400, "Choose a valid tax category.")
     manufactured = None
@@ -308,7 +308,7 @@ def receive():
             or prior.batch.expiry_date != expiry
             or prior.batch.purchase_date != purchased
             or prior.batch.manufacturing_date != manufactured
-            or (prior.tax_category or "DEFAULT") != tax_category
+            or prior.tax_category != tax_category
         ):
             abort(409, "Request key has already been used for a different operation.")
         return jsonify(id=prior.batch_id, replayed=True)

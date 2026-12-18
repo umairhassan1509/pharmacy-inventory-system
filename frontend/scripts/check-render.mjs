@@ -59,6 +59,12 @@ try {
     ),
     /Medicine name/,
   );
+  const receiving = renderToString(React.createElement(Form, { type: "receive", medicines: [], batches: [] }));
+  assert.match(receiving, /<select(?=[^>]*name="tax_category")(?=[^>]*required="")[^>]*>/);
+  assert.doesNotMatch(receiving, /value="DEFAULT"/);
+  for (const category of ["STANDARD-RATED", "REDUCED-RATED", "ZERO-RATED", "EXEMPT"]) {
+    assert.ok(receiving.includes(`value="${category}"`));
+  }
   for (const [quantity, available, valid] of [
     [1, 20, true], [20, 20, true], [21, 20, false],
     [0, 20, false], [-1, 20, false], [500, 20, false],
