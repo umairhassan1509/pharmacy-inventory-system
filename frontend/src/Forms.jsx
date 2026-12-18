@@ -356,8 +356,8 @@ export default function RecordForm({
           <div className="receiving-product">
             {selectMedicine}
             <Field label="Tax category">
-              <select name="tax_category" defaultValue="DEFAULT">
-                <option value="DEFAULT">Default</option>
+              <select name="tax_category" defaultValue="" required>
+                <option value="" disabled>Select tax category</option>
                 <option value="STANDARD-RATED">Standard-rated</option>
                 <option value="REDUCED-RATED">Reduced-rated</option>
                 <option value="ZERO-RATED">Zero-rated</option>
