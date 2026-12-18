@@ -72,6 +72,7 @@ def receipt(client, headers, med, offset=30, number="A", quantity=20, key=None):
             "medicine_id": med,
             "number": number,
             "quantity": quantity,
+            "tax_category": "STANDARD-RATED",
             "purchase_date": (date.today() - timedelta(days=100)).isoformat(),
             "expiry_date": (date.today() + timedelta(days=offset)).isoformat(),
             "request_key": key or str(uuid4()),
@@ -97,11 +98,15 @@ def test_receiving_batch_dates_and_invoice_category(client):
         "medicine_id": medicine_id,
         "number": "RECEIVING-1",
         "quantity": 10,
+        "tax_category": "STANDARD-RATED",
         "purchase_date": today.isoformat(),
         "expiry_date": (today + timedelta(days=30)).isoformat(),
         "request_key": str(uuid4()),
     }
 
+    missing = {key: value for key, value in data.items() if key != "tax_category"}
+    assert client.post("/api/receipts", json=missing, headers=headers).status_code == 400
+    assert client.post("/api/receipts", json={**data, "tax_category": "DEFAULT"}, headers=headers).status_code == 400
     assert client.post("/api/receipts", json=data, headers=headers).status_code == 201
     manufactured = (today - timedelta(days=30)).isoformat()
     second = dict(data, manufacturing_date=manufactured, tax_category="EXEMPT", request_key=str(uuid4()))
@@ -122,7 +127,19 @@ def test_receiving_batch_dates_and_invoice_category(client):
     assert batch["manufacturing_date"] == manufactured
     assert batch["quantity"] == 20
     history = client.get("/api/movements").json["movements"]
-    assert [row["tax_category"] for row in history] == ["EXEMPT", "DEFAULT"]
+    assert [row["tax_category"] for row in history] == ["EXEMPT", "STANDARD-RATED"]
+
+
+@pytest.mark.parametrize("category", ["STANDARD-RATED", "REDUCED-RATED", "ZERO-RATED", "EXEMPT"])
+def test_receive_accepts_explicit_tax_categories(client, category):
+    headers = login(client)
+    med = medicine(client, headers)
+    today = date.today()
+    data = dict(medicine_id=med, number="CATEGORY", quantity=1,
+                purchase_date=today.isoformat(), expiry_date=(today + timedelta(days=30)).isoformat(),
+                tax_category=category, request_key=str(uuid4()))
+    assert client.post("/api/receipts", json=data, headers=headers).status_code == 201
+    assert client.get("/api/movements").json["movements"][0]["tax_category"] == category
 
 
 def test_csrf_login_hash_and_logout(app, client):
@@ -876,7 +893,7 @@ def test_audit_exact_receipt_retry_and_historical_identity(app, client):
     today = date.today()
     payload = dict(medicine_id=med, number="Audit", quantity=31,
                    purchase_date=today.isoformat(), expiry_date=(today + timedelta(days=20)).isoformat(),
-                   manufacturing_date=(today - timedelta(days=10)).isoformat(), request_key=str(uuid4()))
+                   manufacturing_date=(today - timedelta(days=10)).isoformat(), tax_category="STANDARD-RATED", request_key=str(uuid4()))
     result = client.post("/api/receipts", headers=h, json=payload)
     assert result.status_code == 201
     batch = result.json["id"]

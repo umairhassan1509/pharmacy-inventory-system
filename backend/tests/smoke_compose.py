@@ -54,7 +54,7 @@ request('/api/health')
 request('/api/auth/session')
 request('/api/auth/login', 'POST', {'email': email, 'password': password})
 medicine = request('/api/medicines', 'POST', {'name': 'CI Paracetamol', 'strength': '500 mg', 'category': 'Analgesic', 'minimum_stock': 10}, 201)['id']
-receipt = {'medicine_id': medicine, 'number': 'CI-1', 'quantity': 20,
+receipt = {'medicine_id': medicine, 'number': 'CI-1', 'quantity': 20, 'tax_category': 'STANDARD-RATED',
            'purchase_date': date.today().isoformat(),
            'expiry_date': (date.today() + timedelta(days=30)).isoformat(), 'request_key': str(uuid4())}
 batch = request('/api/receipts', 'POST', receipt, 201)['id']
