@@ -102,6 +102,7 @@ Authorization is enforced by the API. Account access changes invalidate existing
 
 ## Business rules and current assumptions
 
+- Stock receiving requires an explicit purchase-invoice tax category: Standard-rated, Reduced-rated, Zero-rated, or Exempt. The category is recorded in Stock History and does not determine checkout income tax. Historical Default entries are retained unchanged.
 - A batch is identified by its medicine and batch number. Receiving additional stock requires matching purchase and expiry dates. A different physical batch needs its own batch number.
 - Dates use ISO `YYYY-MM-DD`. An expiry date equal to today's date is eligible through that day. The application process calendar determines today. Confirm the pharmacy's desired timezone and expiry-day convention before production use.
 - The default near-expiry window is seven days, including today. Administrators can change it. Upgrading replaces the previous 90-day setting with seven days and preserves other values.
